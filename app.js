@@ -5554,10 +5554,8 @@ function renderChallengesScreen(){
         var headerHtml='<div style="position:relative;height:84px;border-radius:12px;overflow:hidden;margin-bottom:16px;">'
           +'<img src="photos/hk-bar.jpg" style="width:100%;height:100%;object-fit:cover;" alt="">'
           +'<div style="position:absolute;inset:0;background:linear-gradient(to bottom,rgba(11,6,18,.3),rgba(11,6,18,.85));display:flex;align-items:flex-end;padding:12px;">'
-          +'<h2 style="margin:0;font-family:var(--font-logo, Syne),sans-serif;font-size:24px;font-weight:800;color:#fff;text-shadow:0 2px 8px rgba(0,0,0,.5);">Best Spot Challenges</h2>'
+          +'<h2 style="margin:0;font-family:var(--font-logo, Syne),sans-serif;font-size:24px;font-weight:800;color:#fff;text-shadow:0 2px 8px rgba(0,0,0,.5);">Challenges</h2>'
           +'</div></div>';
-        // Demo badge with tooltip
-        headerHtml+='<div style="display:inline-block;padding:2px 8px;background:rgba(251,191,36,.15);border:1px solid rgba(251,191,36,.3);color:#fbbf24;border-radius:4px;font-size:10px;font-weight:700;margin-bottom:12px;" title="This is a demo. Challenges may be reset or removed.">DEMO</div>';
         // Create button
         headerHtml+='<div style="display:flex;justify-content:flex-end;margin-bottom:12px;">'
           +'<button class="primary" onclick="openCreateChallenge()" style="padding:8px 16px;font-size:12px;min-height:40px;">+ Create Challenge</button>'
@@ -5683,9 +5681,6 @@ function loadChallengesList(){
 function openCreateChallengePrefilled(theme){
   try{
     openCreateChallenge();
-    setTimeout(function(){
-      try{var inp=document.getElementById('chTitle');if(inp)inp.value=theme||'';}catch(e){}
-    },100);
   }catch(e){}
 }
 
@@ -5696,28 +5691,22 @@ function openCreateChallenge(){
     overlay.id='createChallengeOverlay';
     overlay.style.cssText='position:fixed;top:0;left:0;right:0;bottom:0;z-index:99999;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,0.7);';
     var card=document.createElement('div');
-    card.style.cssText='background:#1a1428;border:1px solid rgba(244,63,94,.3);border-radius:16px;padding:20px;max-width:520px;width:90%;max-height:85vh;overflow-y:auto;color:#fff;';
-    card.innerHTML='<h3 style="margin:0 0 12px;color:#f43f5e;">Create Challenge</h3>'
-      +'<div class="field"><label>Theme title</label><input id="chTitle" maxlength="100" placeholder="e.g. Best breakup spot in Hong Kong" style="width:100%;padding:10px;border-radius:8px;border:1px solid rgba(255,255,255,.16);background:rgba(255,255,255,.08);color:#fff;font-size:13px;box-sizing:border-box;"></div>'
-      +'<div class="field"><label>Stakes (free text)</label><input id="chStakes" maxlength="200" placeholder="e.g. Lowest crew score buys drinks" style="width:100%;padding:10px;border-radius:8px;border:1px solid rgba(255,255,255,.16);background:rgba(255,255,255,.08);color:#fff;font-size:13px;box-sizing:border-box;"></div>'
-      +'<div class="field"><label>End date</label><input id="chEndsAt" type="date" style="width:100%;padding:10px;border-radius:8px;border:1px solid rgba(255,255,255,.16);background:rgba(255,255,255,.08);color:#fff;font-size:13px;box-sizing:border-box;"></div>'
-      +'<div class="field"><label>Invite players</label>'
-      +'<div style="display:flex;gap:8px;margin-bottom:4px;">'
-      +'<input id="chInviteInput" maxlength="80" placeholder="Type name or paste user ID" style="flex:1;padding:10px;border-radius:8px;border:1px solid rgba(255,255,255,.16);background:rgba(255,255,255,.08);color:#fff;font-size:13px;box-sizing:border-box;" onkeydown="if(event.key===\'Enter\'){event.preventDefault();addChallengeInvite();}">'
-      +'<button onclick="addChallengeInvite()" style="padding:10px 14px;background:#f43f5e;color:#fff;border:0;border-radius:8px;cursor:pointer;font-size:12px;">Add</button>'
+    card.style.cssText='background:#1a1428;border:1px solid rgba(251,191,36,.3);border-radius:16px;padding:24px;max-width:520px;width:90%;max-height:85vh;overflow-y:auto;color:#fff;text-align:center;';
+    card.innerHTML='<div style="font-size:48px;margin-bottom:16px;">⚡</div>'
+      +'<h3 style="margin:0 0 8px;color:#fff;">Throw down a challenge</h3>'
+      +'<p style="color:rgba(255,255,255,.7);font-size:13px;margin:0 0 20px;">Log a memory on the map and toggle “For the Lore?” to start a sidequest. Others can beat your memory with their own entries.</p>'
+      +'<div style="padding:16px;background:rgba(251,191,36,.1);border:1px solid rgba(251,191,36,.25);border-radius:12px;margin-bottom:20px;text-align:left;">'
+      +'<div style="color:#fbbf24;font-weight:700;font-size:13px;margin-bottom:8px;">How it works:</div>'
+      +'<div style="color:rgba(255,255,255,.6);font-size:12px;line-height:1.5;margin-bottom:8px;">• Tap a pin on the map → log a memory</div>'
+      +'<div style="color:rgba(255,255,255,.6);font-size:12px;line-height:1.5;margin-bottom:8px;">• Toggle “⚡ For the Lore? Start a Challenge”</div>'
+      +'<div style="color:rgba(255,255,255,.6);font-size:12px;line-height:1.5;margin-bottom:8px;">• Write your prompt, choose visibility, set duration</div>'
+      +'<div style="color:rgba(255,255,255,.6);font-size:12px;line-height:1.5;">• Upload a photo → your challenge goes live</div>'
       +'</div>'
-      +'<p class="muted small" style="margin:0 0 8px;">Type a name (exact match) or paste a user ID directly.</p>'
-      +'<div id="chInviteList" style="margin-top:4px;"></div>'
-      +'</div>'
-      +'<p class="muted small" style="margin:8px 0;">Stay safe and don\'t enter private or restricted areas.</p>'
-      +'<div style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px;">'
-      +'<button onclick="document.getElementById(\'createChallengeOverlay\').remove()" style="padding:8px 16px;background:transparent;border:1px solid rgba(255,255,255,.16);color:#fff;border-radius:8px;cursor:pointer;font-size:12px;">Cancel</button>'
-      +'<button onclick="submitCreateChallenge()" style="padding:8px 16px;background:#f43f5e;color:#fff;border:0;border-radius:8px;cursor:pointer;font-size:12px;font-weight:600;">Create</button>'
-      +'</div>';
+      +'<button onclick="document.getElementById(\'createChallengeOverlay\').remove();showScreen(\'map\');" style="padding:12px 24px;background:#FBBF24;color:#000;border:0;border-radius:12px;cursor:pointer;font-size:13px;font-weight:700;">Go to Map</button>'
+      +'<button onclick="document.getElementById(\'createChallengeOverlay\').remove()" style="margin-left:8px;padding:12px 24px;background:transparent;border:1px solid rgba(255,255,255,.16);color:#fff;border-radius:12px;cursor:pointer;font-size:13px;">Cancel</button>';
     overlay.appendChild(card);
     overlay.onclick=function(e){if(e.target===overlay)overlay.remove();};
     document.body.appendChild(overlay);
-    window._challengeInvites=[];
   }catch(e){console.error('openCreateChallenge error:',e);}
 }
 

@@ -340,7 +340,7 @@ html,body{height:100%;width:100%;margin:0;padding:0;overflow:hidden;background:#
 .maplibregl-ctrl-zoom{border:1px solid var(--glass-border-strong)!important;box-shadow:0 0 12px rgba(255,59,78,.1)!important;overflow:hidden;border-radius:12px!important;position:fixed!important;right:14px!important;top:50%!important;transform:translateY(-50%)!important;background:var(--glass)!important;backdrop-filter:blur(12px)!important;-webkit-backdrop-filter:blur(12px)!important;}
 .maplibregl-ctrl-zoom a{background:rgba(11,6,18,.84)!important;color:var(--text)!important;border:0!important;box-shadow:none!important;width:44px!important;height:44px!important;line-height:44px!important;font-size:18px!important;}
 /* floating glass header */
-.snav-btn{border:0;background:transparent;cursor:pointer;color:rgba(255,255,255,.75);font-weight:700;font-size:14px;padding:9px 16px;border-radius:11px;white-space:nowrap;}
+.snav-btn{border:0;background:transparent;cursor:pointer;color:rgba(255,255,255,.75);font-weight:700;font-size:14px;padding:9px 16px;border-radius:11px;white-space:nowrap;min-height:44px;}
 .snav-btn:hover{background:rgba(255,255,255,.08);color:#fff;}
 .auth-float{position:fixed;top:16px;right:22px;z-index:var(--z-card);display:flex;gap:8px;align-items:center;}
 .auth-float .secondary{background:rgba(18,18,20,.75)!important;border:1px solid rgba(255,255,255,.14)!important;color:#fff!important;backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);border-radius:12px;}
@@ -676,7 +676,7 @@ body.has-weekly-quest .map-empty{top:180px;}
 .map-empty{top:134px;left:50%;transform:translate(-50%,0);max-width:min(480px,92vw);}
 @media(max-width:640px){
   .glass-nav{padding:8px 10px;gap:6px;}
-  .glass-nav .snav-btn{padding:7px 9px;font-size:12px;}
+  .glass-nav .snav-btn{padding:10px 12px;font-size:12px;min-height:44px;}
   .glass-nav .logo-inline{font-size:18px;padding:0 4px 0 2px;}
   .glass-nav .auth-float{gap:6px;}
   .glass-nav #cloudStatus{display:none!important;}
@@ -1635,3 +1635,22 @@ body.has-open-card .map-foot { display: none; }
 
 /* Visibility pills */
 .challenge-vis-pill.active{background:rgba(251,191,36,.15)!important;color:#fbbf24!important;border-color:rgba(251,191,36,.4)!important;}
+
+/* Mobile touch targets: iOS 44px minimum */
+@media(max-width:640px){
+  .primary,.secondary{min-height:44px;}
+  .challenge-vis-pill{min-height:44px!important;padding:10px 12px!important;}
+  .challenge-dur-pill{min-height:44px!important;padding:8px 10px!important;}
+  button[aria-label="Close"],.close-btn{min-width:44px!important;min-height:44px!important;padding:8px!important;}
+  .mem-del{min-width:44px!important;min-height:44px!important;}
+  .quest-accept,.quest-custom,.quest-complete,.quest-action{min-height:44px!important;}
+  #logUploadBtn,.submit-btn{min-height:44px!important;}
+  .lite-dot{min-height:44px!important;}
+  .tab-btn{min-height:44px!important;}
+  .seg-btn{min-height:44px!important;}
+  .chip{min-height:36px!important;padding:8px 12px!important;}
+  .pick-row{min-height:44px!important;padding:10px 12px!important;}
+  .mem-plus{min-width:44px!important;min-height:44px!important;}
+  .polaroid-plus{min-width:44px!important;min-height:44px!important;}
+  .polaroid-unpin{min-width:44px!important;min-height:44px!important;opacity:1!important;}
+}

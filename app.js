@@ -762,29 +762,40 @@ function stepProfile(d){
   try{
     var step=ETIE.profileStep||1;
     if(d>0){
-      if(!stepValid(step)){
-        var msg=stepMissingMsg(step);
-        // Show diagnostic
-        var tr=ETIE.traveller||{};
-        var diag='step='+step+' nick='+!!(tr.nickname||ETIE.local.displayName)+' photo='+!!(tr.photo||ETIE.local.photo||googleAvatar())+' verify='+((tr.verificationMethods||[]).length)+' bio='+(tr.bio?(tr.bio.trim().length+'chars'):'empty');
-        console.warn('Profile blocked:', diag);
-        toast(msg+' ['+diag+']');
-        gotoProfileStep(step);
+      // If we're on step 3 OR nothing is incomplete, complete profile
+      var first=firstIncompleteStep();
+      if(step>=3||first===0){
+        completeProfileNow();
         return;
       }
-      if(step>=3){
-        ETIE.profileComplete=true;ETIE._editingProfile=false;saveState();renderLiteProfile();
-        // Hide any gate overlay first, then refresh
-        try{var go=document.getElementById('gateOverlay');if(go)go.classList.add('hidden');}catch(e){}
-        try{refreshGate();}catch(e){}
-        toast('Profile complete — map unlocked.');
-        try{showScreen('map');}catch(e){}
-        return;
+      if(!stepValid(step)){
+        toast(stepMissingMsg(step));gotoProfileStep(step);return;
       }
     }
     gotoProfileStep(step+d);
   }catch(e){}
 }
+function completeProfileNow(){
+  try{
+    var tr=ETIE.traveller||{};
+    var missing=[];
+    if(!(tr.nickname||ETIE.local.displayName))missing.push('nickname');
+    if(!(tr.photo||ETIE.local.photo||googleAvatar()))missing.push('photo');
+    if(!((tr.verificationMethods||[]).length))missing.push('verification');
+    if(!((tr.bio||'').trim()))missing.push('personal hook');
+    if(missing.length){
+      toast('Missing: '+missing.join(', ')+'. Go back and fill them in.');
+      return;
+    }
+    ETIE.profileComplete=true;ETIE._editingProfile=false;ETIE.profileStep=3;saveState();
+    try{var go=document.getElementById('gateOverlay');if(go)go.classList.add('hidden');}catch(e){}
+    try{renderLiteProfile();}catch(e){}
+    try{refreshGate();}catch(e){}
+    toast('Profile complete — map unlocked!');
+    try{showScreen('map');}catch(e){}
+  }catch(e){toast('Something went wrong. Try reloading.');}
+}
+
 function needProfile(action){
   try{
     if(!isSignedIn()){toast('Sign in to '+action+'.');try{showScreen('profile');}catch(e){}return true;}

@@ -764,7 +764,10 @@ function stepProfile(d){
     if(d>0){
       if(!stepValid(step)){toast(stepMissingMsg(step));gotoProfileStep(step);return;}
       if(step>=3){
-        ETIE.profileComplete=true;ETIE._editingProfile=false;saveState();renderLiteProfile();try{refreshGate();}catch(e){}
+        ETIE.profileComplete=true;ETIE._editingProfile=false;saveState();renderLiteProfile();
+        // Hide any gate overlay first, then refresh
+        try{var go=document.getElementById('gateOverlay');if(go)go.classList.add('hidden');}catch(e){}
+        try{refreshGate();}catch(e){}
         toast('Profile complete — map unlocked.');
         try{showScreen('map');}catch(e){}
         return;

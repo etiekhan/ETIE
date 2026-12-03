@@ -762,7 +762,16 @@ function stepProfile(d){
   try{
     var step=ETIE.profileStep||1;
     if(d>0){
-      if(!stepValid(step)){toast(stepMissingMsg(step));gotoProfileStep(step);return;}
+      if(!stepValid(step)){
+        var msg=stepMissingMsg(step);
+        // Show diagnostic
+        var tr=ETIE.traveller||{};
+        var diag='step='+step+' nick='+!!(tr.nickname||ETIE.local.displayName)+' photo='+!!(tr.photo||ETIE.local.photo||googleAvatar())+' verify='+((tr.verificationMethods||[]).length)+' bio='+(tr.bio?(tr.bio.trim().length+'chars'):'empty');
+        console.warn('Profile blocked:', diag);
+        toast(msg+' ['+diag+']');
+        gotoProfileStep(step);
+        return;
+      }
       if(step>=3){
         ETIE.profileComplete=true;ETIE._editingProfile=false;saveState();renderLiteProfile();
         // Hide any gate overlay first, then refresh

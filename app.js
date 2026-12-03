@@ -3575,7 +3575,7 @@ function saveLiteProfile(){  try{
     if(ETIE.profileComplete&&!isProfileComplete())ETIE.profileComplete=false;
     saveState();
     try{renderHeaderProfile();}catch(e){}
-    try{refreshGate();}catch(e){}
+    // Don't call refreshGate here — it can show #gateOverlay on top of profile form
   }catch(e){}
 }
 function toggleLiteVerify(el){

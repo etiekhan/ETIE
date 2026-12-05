@@ -1724,9 +1724,19 @@ destination: (typeof window.ETIE!=='undefined' && window.ETIE.trip && window.ETI
   function fetchChallengeEntries(challengeId, cb){
     try{
       if(!client||!session||typeof cb!=='function'){cb([]);return;}
-      client.from(CHALLENGES_SCHEMA+'demo_challenge_challenge_entries').select('*').eq('challenge_id',challengeId).order('created_at',{ascending:true}).then(function(r){
+      // Read the entry-memories view so every caller gets the same shape:
+      // entry id + memory photo/caption/location, not just the raw entry row.
+      client.from(CHALLENGES_SCHEMA+'demo_challenge_challenge_entry_memories').select('*').eq('challenge_id',challengeId).order('entry_created_at',{ascending:true}).then(function(r){
         try{
-          var rows=r&&!r.error?(r.data||[]):[];
+          var rows=(r&&!r.error?(r.data||[]):[]).map(function(e){
+            return {
+              id:e.entry_id, entry_id:e.entry_id, challenge_id:e.challenge_id,
+              player_id:e.player_id, memory_id:e.memory_id, note:e.note,
+              photo_url:e.photo_url, title:e.caption, caption:e.caption,
+              location:e.location, lat:e.lat, lng:e.lng, taken_at:e.taken_at,
+              created_at:e.entry_created_at
+            };
+          });
           var me=session.user.id;
           client.from('blocks').select('blocked_id').eq('blocker_id',me).then(function(br){
             try{
@@ -2042,28 +2052,46 @@ destination: (typeof window.ETIE!=='undefined' && window.ETIE.trip && window.ETI
   function fetchVotesForChallenge(challengeId,cb){
     try{
       if(!client||!challengeId||typeof cb!=='function'){cb([]);return;}
-      client.from('sidequest_votes').select('*').eq('challenge_id',challengeId).then(function(r){
-        try{cb(r&&!r.error?(r.data||[]):[]);}catch(e){cb([]);}
+      // Single source of truth for votes (same table the winner RPC reads).
+      client.from(CHALLENGES_SCHEMA+'demo_challenge_challenge_votes').select('*').eq('challenge_id',challengeId).then(function(r){
+        try{
+          var rows=r&&!r.error?(r.data||[]):[];
+          cb(rows.map(function(v){
+            var o={};for(var k in v)o[k]=v[k];
+            // Backwards-compatible aliases for older callers
+            if(!o.entry_memory_id)o.entry_memory_id=o.entry_id;
+            if(!o.user_id)o.user_id=o.voter_id;
+            return o;
+          }));
+        }catch(e){cb([]);}
       }).catch(function(){cb([]);});
     }catch(e){try{cb([]);}catch(_){}}
   }
   function voteOnEntry(entryId, challengeId, cb){
     // Toggle vote: if exists, delete; if not, insert. Cannot vote for own entry.
+    // Writes to the merged challenge vote table so demo_challenge_get_challenge_results counts it.
     try{
       if(!client||!session||!entryId||typeof cb!=='function'){if(cb)cb(false);return;}
       var me=session.user.id;
-      client.from(hangoutTable()).select('user_id').eq('id',entryId).maybeSingle().then(function(r){
+      client.from(CHALLENGES_SCHEMA+'demo_challenge_challenge_entries').select('player_id').eq('id',entryId).maybeSingle().then(function(r){
         try{
           var entry=r&&!r.error?r.data:null;
-          if(entry&&entry.user_id===me){if(cb)cb(false,'own_entry');return;}
-          client.from('sidequest_votes').select('id').eq('entry_memory_id',entryId).eq('user_id',me).maybeSingle().then(function(vr){
+          if(entry&&entry.player_id===me){if(cb)cb(false,'own_entry');return;}
+          client.from(CHALLENGES_SCHEMA+'demo_challenge_challenge_votes').select('id,entry_id').eq('challenge_id',challengeId).eq('voter_id',me).then(function(vr){
             try{
-              var existing=vr&&!vr.error?vr.data:null;
-              if(existing){
-                client.from('sidequest_votes').delete().eq('id',existing.id).then(function(dr){cb(dr&&!dr.error);});
-              }else{
-                client.from('sidequest_votes').insert({entry_memory_id:entryId,challenge_id:challengeId,user_id:me}).then(function(ir){cb(ir&&!ir.error);});
-              }
+              var mine=vr&&!vr.error?(vr.data||[]):[];
+              var alreadyVotedForThis=!!mine.filter(function(v){return v.entry_id===entryId;}).length;
+              var afterClear=function(){
+                if(alreadyVotedForThis){if(cb)cb(true);return;} // toggled off
+                client.from(CHALLENGES_SCHEMA+'demo_challenge_challenge_votes').insert({
+                  challenge_id:challengeId, voter_id:me, entry_id:entryId, kind:'crowd'
+                }).then(function(ir){
+                  try{if(cb)cb(!!(ir&&!ir.error), ir&&ir.error?ir.error.message:null);}catch(e){cb(false);}
+                }).catch(function(){if(cb)cb(false);});
+              };
+              if(!mine.length){afterClear();return;}
+              // One vote per user per challenge: clear any previous vote first
+              client.from(CHALLENGES_SCHEMA+'demo_challenge_challenge_votes').delete().eq('challenge_id',challengeId).eq('voter_id',me).then(function(){afterClear();}).catch(function(){afterClear();});
             }catch(e){cb(false);}
           }).catch(function(){cb(false);});
         }catch(e){cb(false);}

@@ -1123,10 +1123,11 @@ function renderChallengeThread(){
       try{
         if(!ch){content.innerHTML='<div class="muted small">Challenge not found.</div>';return;}
         var prompt=ch.challenge_prompt||'Can you sidequest harder than me?';
-        var expires=ch.challenge_expires_at?new Date(ch.challenge_expires_at).getTime():0;
+        var expires=(ch.expires_at||ch.challenge_expires_at)?new Date((ch.expires_at||ch.challenge_expires_at)).getTime():0;
         var remaining=expires>Date.now()?Math.ceil((expires-Date.now())/86400000):0;
         var expired=expires>0&&expires<=Date.now();
-        var owner=ch.nickname||'Someone';
+        var owner=(ch.creator_nickname||ch.nickname)||'Someone';
+        var isCreator=false;try{isCreator=!!ch.creator_id&&ch.creator_id===myUid();}catch(e){}
         // Show Lore Concluded screen once per user per challenge
         if(expired){
           var winner=null;
@@ -1146,6 +1147,7 @@ function renderChallengeThread(){
           +'<div class="muted small">by '+logEsc(owner)+' · '+(ch.location||'Unknown location')+'</div>'
           +(expired?'<div style="color:#fbbf24;font-weight:700;margin-top:8px;">⏱ Challenge ended</div>'
             :'<div style="color:#fbbf24;font-weight:700;margin-top:8px;">⏱ '+remaining+' days left</div>')
+          +((isCreator&&!expired&&ch.status!=='closed')?'<button onclick="closeChallengeFromThread(\''+ch.id+'\')" style="margin-top:10px;padding:6px 12px;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.16);color:#fff;border-radius:8px;cursor:pointer;font-size:12px;">Close now</button>':'')
           +'</div>';
         // Load entries
         window.EtieCloud.fetchChallengeEntries(_currentChallengeId,function(entries){
@@ -1154,7 +1156,7 @@ function renderChallengeThread(){
             window.EtieCloud.fetchVotesForChallenge(_currentChallengeId,function(votes){
               try{
                 var voteCounts={};
-                (votes||[]).forEach(function(v){voteCounts[v.entry_memory_id]=(voteCounts[v.entry_memory_id]||0)+1;});
+                (votes||[]).forEach(function(v){var k=v.entry_id||v.entry_memory_id;voteCounts[k]=(voteCounts[k]||0)+1;});
                 var myId=null;try{myId=myUid();}catch(e){}
                 // Sort by votes desc, then earliest submission
                 var sorted=entries.slice().sort(function(a,b){
@@ -1184,7 +1186,7 @@ function renderChallengeThread(){
                   var img=document.createElement('img');img.src=e.photo_url||'';img.style.cssText='width:64px;height:64px;object-fit:cover;border-radius:8px;flex-shrink:0;';
                   var info=document.createElement('div');info.style.flex='1';info.style.minWidth='0';
                   info.innerHTML='<div style="font-size:13px;font-weight:600;color:#fff;">'+logEsc(e.title||e.location||'Memory')+'</div>'
-                    +'<div class="muted small">by '+logEsc(e.nickname||'Someone')+'</div>'
+                    +'<div class="muted small">by '+logEsc(e.nickname||(e.player_id?e.player_id.substring(0,8)+'\u2026':'Someone'))+'</div>'
                     +(isTop?'<div style="color:#fbbf24;font-size:11px;font-weight:700;margin-top:4px;">🏆 Winner · '+logEsc(prompt)+'</div>':'');
                   // Report menu
                   var menuBtn=document.createElement('button');
@@ -1206,7 +1208,7 @@ function renderChallengeThread(){
                   var voteBtn=document.createElement('button');
                   voteBtn.className='secondary';
                   voteBtn.style.cssText='padding:6px 12px;font-size:12px;font-weight:700;white-space:nowrap;align-self:center;';
-                  var myVote=(votes||[]).some(function(v){return v.entry_memory_id===e.id&&v.user_id===myId;});
+                  var myVote=(votes||[]).some(function(v){return (v.entry_id||v.entry_memory_id)===e.id&&(v.voter_id||v.user_id)===myId;});
                   if(expired){
                     voteBtn.innerHTML='🔥 '+vc;
                     if(myVote){voteBtn.style.background='rgba(251,191,36,.3)';voteBtn.style.borderColor='rgba(251,191,36,.6)';}
@@ -1215,7 +1217,7 @@ function renderChallengeThread(){
                     if(myVote){voteBtn.style.background='rgba(251,191,36,.3)';voteBtn.style.borderColor='rgba(251,191,36,.6)';}
                   }
                   voteBtn.onclick=function(){voteEntry(e.id,_currentChallengeId);};
-                  if(e.user_id===myId){voteBtn.disabled=true;voteBtn.style.opacity='.5';voteBtn.title='Cannot vote for your own entry';}
+                  if((e.player_id||e.user_id)===myId){voteBtn.disabled=true;voteBtn.style.opacity='.5';voteBtn.title='Cannot vote for your own entry';}
                   card.appendChild(img);card.appendChild(info);card.appendChild(voteBtn);
                   entriesBox.appendChild(card);
                 });
@@ -1233,7 +1235,7 @@ function getChallengeWinner(entries,votes){
   try{
     if(!entries||!entries.length)return null;
     var voteCounts={};
-    (votes||[]).forEach(function(v){voteCounts[v.entry_memory_id]=(voteCounts[v.entry_memory_id]||0)+1;});
+    (votes||[]).forEach(function(v){var k=v.entry_id||v.entry_memory_id;voteCounts[k]=(voteCounts[k]||0)+1;});
     var topVotes=Math.max.apply(null,entries.map(function(e){return voteCounts[e.id]||0;}));
     if(topVotes<1)return null; // at least 1 vote required
     var winners=entries.filter(function(e){return (voteCounts[e.id]||0)===topVotes;});
@@ -1248,6 +1250,18 @@ function voteEntry(entryId,challengeId){
       if(ok){renderChallengeThread();}
       else if(reason==='own_entry'){toast('You must vote for someone else\'s entry.');}
       else{toast('Vote failed.');}
+    });
+  }catch(e){}
+}
+function closeChallengeFromThread(challengeId){
+  try{
+    if(!confirm('Close this challenge now? Results will be revealed.'))return;
+    if(!window.EtieCloud||!window.EtieCloud.closeChallenge){toast('Cloud not ready.');return;}
+    window.EtieCloud.closeChallenge(challengeId,function(ok){
+      try{
+        if(ok){toast('Challenge closed. Results revealed.');renderChallengeThread();}
+        else{toast('Close failed.');}
+      }catch(e){}
     });
   }catch(e){}
 }
@@ -1404,8 +1418,8 @@ function renderManageChallengesAdmin(){
           var prompt=ch.challenge_prompt||'Challenge';
           var entries=0;
           item.innerHTML='<div style="flex:1;min-width:0;"><strong>'+logEsc(prompt)+'</strong>'
-            +'<div class="muted small">by '+logEsc(ch.nickname||'Someone')+' · '+(ch.location||'Unknown')+'</div>'
-            +'<div class="muted small">'+(ch.challenge_expires_at?new Date(ch.challenge_expires_at).toLocaleDateString():'No expiry')+'</div>'
+            +'<div class="muted small">by '+logEsc((ch.creator_nickname||ch.nickname)||'Someone')+' · '+(ch.location||'Unknown')+'</div>'
+            +'<div class="muted small">'+((ch.expires_at||ch.challenge_expires_at)?new Date((ch.expires_at||ch.challenge_expires_at)).toLocaleDateString():'No expiry')+'</div>'
             +'</div>'
             +'<button class="secondary" style="padding:4px 8px;font-size:11px;" onclick="openChallengeThread(\''+ch.id+'\')">View</button>'
             +' <button class="secondary" style="padding:4px 8px;font-size:11px;color:#f87171;" onclick="deleteChallengeAdmin(\''+ch.id+'\')">🗑 Delete</button>';
@@ -5621,10 +5635,10 @@ function loadSidequestChallenges(){
           card.style.cssText='padding:12px;margin-bottom:8px;background:rgba(251,191,36,.08);border:1px solid rgba(251,191,36,.25);border-radius:12px;cursor:pointer;';
           card.onclick=function(){openChallengeThread(ch.id);};
           var prompt=ch.challenge_prompt||'Can you sidequest harder than me?';
-          var expires=ch.challenge_expires_at?new Date(ch.challenge_expires_at).getTime():0;
+          var expires=(ch.expires_at||ch.challenge_expires_at)?new Date((ch.expires_at||ch.challenge_expires_at)).getTime():0;
           var remaining=expires>Date.now()?Math.ceil((expires-Date.now())/86400000):0;
           card.innerHTML='<div style="font-size:14px;font-weight:700;color:#fff;margin-bottom:4px;">'+logEsc(prompt)+'</div>'
-            +'<div class="muted small">by '+logEsc(ch.nickname||'Someone')+' · '+(ch.location||'Unknown')+'</div>'
+            +'<div class="muted small">by '+logEsc((ch.creator_nickname||ch.nickname)||'Someone')+' · '+(ch.location||'Unknown')+'</div>'
             +'<div style="color:#fbbf24;font-size:11px;font-weight:700;margin-top:6px;">⚡ '+remaining+' days left</div>';
           box.appendChild(card);
         });
@@ -5888,6 +5902,8 @@ function submitCreateChallenge(){
 
 function openChallengeDetail(ch){
   try{
+    // One source of truth: always open the merged challenge thread
+    if(ch&&ch.id){openChallengeThread(ch.id);return;}
     console.log('openChallengeDetail:', ch.id, ch.status, ch.theme_title);
     // Auto-close check: close if deadline passed or all entries+votes in
     if(ch.status==='active' && ch.ends_at){
@@ -7131,13 +7147,13 @@ function refreshWeeklyBanner(){
           listEl.innerHTML='';
           rows.slice(0,5).forEach(function(ch){
             var prompt=ch.challenge_prompt||'Can you sidequest harder than me?';
-            var expires=ch.challenge_expires_at?new Date(ch.challenge_expires_at).getTime():0;
+            var expires=(ch.expires_at||ch.challenge_expires_at)?new Date((ch.expires_at||ch.challenge_expires_at)).getTime():0;
             var remaining=expires>Date.now()?Math.ceil((expires-Date.now())/86400000):0;
             var item=document.createElement('div');
             item.style.cssText='padding:8px 10px;border-radius:8px;cursor:pointer;margin-bottom:4px;background:rgba(255,255,255,.05);';
             item.onclick=function(){openChallengeThread(ch.id);toggleChallengeBannerList(true);};
             item.innerHTML='<div style="font-size:12px;font-weight:700;color:#fff;">'+logEsc(prompt)+'</div>'
-              +'<div class="muted small">by '+logEsc(ch.nickname||'Someone')+' · '+(remaining>0?remaining+'d left':'expired')+'</div>';
+              +'<div class="muted small">by '+logEsc((ch.creator_nickname||ch.nickname)||'Someone')+' · '+(remaining>0?remaining+'d left':'expired')+'</div>';
             listEl.appendChild(item);
           });
         }

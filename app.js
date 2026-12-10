@@ -98,6 +98,118 @@ function stampPillHtml(info, full){
       +'</span>';
   }catch(e){return '';}
 }
+// ---- Sealed film (Stage 2) ----
+var SEALED_PROMPTS=[
+  'What do you want to remember about today?',
+  'One thing that happened.',
+  'What should future you know?',
+  'Write it down while it is fresh.'
+];
+function sealedPendingFor(m){
+  try{return !!(m&&m.isSealed&&m.unlocksAt&&new Date(m.unlocksAt).getTime()>Date.now());}catch(e){return false;}
+}
+function sealedReadyFor(m){
+  try{return !!(m&&m.isSealed&&(!m.unlocksAt||new Date(m.unlocksAt).getTime()<=Date.now()));}catch(e){return false;}
+}
+function sealedHoursLeft(unlocksAt){
+  try{var h=Math.ceil((new Date(unlocksAt).getTime()-Date.now())/3600000);return h>0?h:0;}catch(e){return 0;}
+}
+function canisterMarkup(unlocksAt, big){
+  var sz=big?'44px':'26px';
+  return '<div class="sealed-canister" style="display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;width:100%;height:100%;background:rgba(11,6,18,.92);border:1px solid rgba(251,191,36,.55);border-radius:8px;color:#FBBF24;">'
+    +'<svg class="stamp-svg" viewBox="0 0 24 24" aria-hidden="true" focusable="false" style="width:'+sz+';height:'+sz+';">'+((window.ETIE_TIME_STAMPS&&ETIE_TIME_STAMPS.ICONS.canister)||'')+'</svg>'
+    +(big?'<span style="font-size:10px;font-weight:700;line-height:1.2;text-align:center;padding:0 4px;">Developing</span>':'')
+    +'</div>';
+}
+function toggleSeal24(){
+  try{
+    var on=document.getElementById('logSeal24')&&document.getElementById('logSeal24').checked;
+    var wrap=document.getElementById('logFutureNoteWrap');
+    if(wrap)wrap.style.display=on?'block':'none';
+    var cap=document.getElementById('logCaption');
+    if(cap){
+      if(on){
+        if(cap.getAttribute('data-old-ph')==null)cap.setAttribute('data-old-ph',cap.getAttribute('placeholder')||'');
+        cap.setAttribute('placeholder',SEALED_PROMPTS[Math.floor(Math.random()*SEALED_PROMPTS.length)]);
+      }else{
+        var old=cap.getAttribute('data-old-ph');
+        if(old!=null)cap.setAttribute('placeholder',old);
+      }
+    }
+    var sq=document.getElementById('logIsSidequest');
+    if(on&&sq&&sq.checked){sq.checked=false;try{toggleSidequestChallenge();}catch(e){}}
+    if(sq)sq.disabled=!!on;
+    var sqWrap=document.getElementById('logSidequestToggleWrap');
+    if(sqWrap)sqWrap.style.opacity=on?'.4':'1';
+  }catch(e){}
+}
+function attachHoldReveal(container){
+  try{
+    var veil=document.createElement('div');
+    veil.className='sealed-veil';
+    veil.innerHTML='<button type="button" class="sealed-hold" aria-label="Hold to develop this memory">'
+      +'<svg class="stamp-svg" viewBox="0 0 24 24" aria-hidden="true" focusable="false">'+((window.ETIE_TIME_STAMPS&&ETIE_TIME_STAMPS.ICONS.canister)||'')+'</svg>'
+      +'<span>Hold to develop</span></button>';
+    container.style.position='relative';
+    container.appendChild(veil);
+    var btn=veil.querySelector('button'),timer=null;
+    var reduce=false;try{reduce=window.matchMedia&&window.matchMedia('(prefers-reduced-motion: reduce)').matches;}catch(e){}
+    var done=function(){try{veil.remove();}catch(e){}};
+    var start=function(){if(reduce){done();return;}clearTimeout(timer);timer=setTimeout(done,700);};
+    var cancel=function(){clearTimeout(timer);};
+    btn.addEventListener('pointerdown',start);
+    btn.addEventListener('pointerup',cancel);
+    btn.addEventListener('pointerleave',cancel);
+    btn.addEventListener('pointercancel',cancel);
+    btn.addEventListener('click',function(){if(reduce)done();});
+  }catch(e){}
+}
+function openSealedMemoryView(photo, spot){
+  try{
+    var old=document.getElementById('sealedOverlay');if(old)old.remove();
+    var o=document.createElement('div');
+    o.id='sealedOverlay';
+    o.className='chat-overlay';
+    o.style.alignItems='center';o.style.justifyContent='center';
+    o.onclick=function(e){if(e.target===o)o.remove();};
+    var card=document.createElement('div');
+    card.className='glass-modal';
+    card.setAttribute('role','dialog');
+    card.setAttribute('aria-modal','true');
+    card.setAttribute('aria-label','Sealed memory');
+    card.style.cssText='width:min(420px,calc(100vw - 24px));padding:24px;border-radius:20px;text-align:center;';
+    card.innerHTML='<div style="width:96px;height:96px;margin:0 auto 12px;">'+canisterMarkup(photo.unlocksAt,true)+'</div>'
+      +'<h3 style="margin:0 0 4px;color:#fff;">Sealed film</h3>'
+      +'<p class="muted small" style="margin:0 0 16px;">Developing · unlocks in '+sealedHoursLeft(photo.unlocksAt)+'h</p>'
+      +'<label class="muted small" style="display:block;text-align:left;margin-bottom:6px;">Who can see this after it develops?</label>'
+      +'<select id="sealedVisibility" style="width:100%;padding:10px;border-radius:10px;border:1px solid rgba(255,255,255,.16);background:rgba(255,255,255,.08);color:#fff;min-height:44px;">'
+      +'<option value="only_me">Only me</option><option value="tagged">Tagged - me and people I tag</option>'
+      +'<option value="connections">Connections</option><option value="public">Public</option></select>'
+      +'<div style="display:flex;gap:8px;margin-top:16px;flex-wrap:wrap;">'
+      +'<button class="secondary" id="sealedCloseBtn" style="flex:1;min-height:44px;">Close</button>'
+      +'<button id="sealedDeleteBtn" style="flex:1;min-height:44px;background:rgba(255,60,60,.12);border:1px solid rgba(255,60,60,.3);color:#f87171;border-radius:12px;cursor:pointer;font-weight:700;">Delete memory</button>'
+      +'</div>'
+      +'<p class="muted small" style="margin:12px 0 0;">Your note to future you stays private until it develops.</p>';
+    o.appendChild(card);
+    document.body.appendChild(o);
+    var sel=document.getElementById('sealedVisibility');
+    if(sel){sel.value=photo.visibility||'tagged';sel.onchange=function(){try{window.EtieCloud.updateHangoutLog(photo.logId,{visibility:sel.value});toast('Visibility saved.');}catch(e){}};}
+    var closeBtn=document.getElementById('sealedCloseBtn');
+    if(closeBtn)closeBtn.onclick=function(){o.remove();};
+    var delBtn=document.getElementById('sealedDeleteBtn');
+    if(delBtn)delBtn.onclick=function(){
+      if(!confirm('Delete this sealed memory? This cannot be undone.'))return;
+      try{
+        window.EtieCloud.deleteHangoutLog(photo.logId).then(function(ok){
+          try{
+            if(ok){toast('Sealed memory deleted.');o.remove();if(window.refreshMapMode)refreshMapMode();}
+            else{toast('Delete failed.');}
+          }catch(e){}
+        });
+      }catch(e){}
+    };
+  }catch(e){}
+}
 function rhythmNode(counts, approx){
   try{
     var T=window.ETIE_TIME_STAMPS;if(!T)return null;
@@ -1869,10 +1981,10 @@ function groupMemoriesIntoSpots(logs){
           if(d<=MEMORY_GROUP_RADIUS_M && d<bestDist){bestDist=d;bestIdx=i;}
         }
         if(bestIdx>=0){
-          groups[bestIdx].spot.photos.push({url:l.photo_url,caption:l.title||l.location||'',timestamp:l.taken_at||l.created_at||'',takenAtSource:l.taken_at_source,takenAtOffset:l.taken_at_offset_minutes,stampId:l.time_stamp_id,logId:l.id,owner:l.nickname||'Someone',ownerId:l.user_id});
+          groups[bestIdx].spot.photos.push({url:l.photo_url,caption:l.title||l.location||'',timestamp:l.taken_at||l.created_at||'',takenAtSource:l.taken_at_source,takenAtOffset:l.taken_at_offset_minutes,stampId:l.time_stamp_id,isSealed:l.is_sealed,unlocksAt:l.unlocks_at,visibility:l.visibility,logId:l.id,owner:l.nickname||'Someone',ownerId:l.user_id});
         }else{
           var key=l.lat.toFixed(4)+','+l.lng.toFixed(4);
-          groups.push({anchor:{lat:l.lat,lng:l.lng},spot:{id:'spot-'+key,name:l.location||l.title||'Hangout',coords:{lat:l.lat,lng:l.lng},owner:l.nickname||'Someone',ownerId:l.user_id,photos:[{url:l.photo_url,caption:l.title||l.location||'',timestamp:l.taken_at||l.created_at||'',takenAtSource:l.taken_at_source,takenAtOffset:l.taken_at_offset_minutes,stampId:l.time_stamp_id,logId:l.id,owner:l.nickname||'Someone',ownerId:l.user_id}]}});
+          groups.push({anchor:{lat:l.lat,lng:l.lng},spot:{id:'spot-'+key,name:l.location||l.title||'Hangout',coords:{lat:l.lat,lng:l.lng},owner:l.nickname||'Someone',ownerId:l.user_id,photos:[{url:l.photo_url,caption:l.title||l.location||'',timestamp:l.taken_at||l.created_at||'',takenAtSource:l.taken_at_source,takenAtOffset:l.taken_at_offset_minutes,stampId:l.time_stamp_id,isSealed:l.is_sealed,unlocksAt:l.unlocks_at,visibility:l.visibility,logId:l.id,owner:l.nickname||'Someone',ownerId:l.user_id}]}});
         }
       }catch(e){}
     });
@@ -1910,6 +2022,19 @@ function createMemorySpotMarker(spot,mapInstance){
     img.style.objectFit='cover';
     img.style.transition='opacity 0.5s ease';
     photoWrap.appendChild(img);
+    var sealedPhoto=spot.photos[0]||{};
+    if(sealedPendingFor(sealedPhoto)){
+      img.style.visibility='hidden';
+      var can=document.createElement('div');
+      can.style.cssText='position:absolute;inset:0;z-index:4;';
+      can.innerHTML=canisterMarkup(sealedPhoto.unlocksAt,true);
+      photoWrap.appendChild(can);
+    }else if(sealedReadyFor(sealedPhoto)){
+      var ready=document.createElement('div');
+      ready.style.cssText='position:absolute;bottom:-6px;left:-4px;z-index:4;padding:2px 6px;border-radius:999px;background:rgba(251,191,36,.95);color:#0B0612;font-size:8px;font-weight:800;';
+      ready.textContent='Ready';
+      el.appendChild(ready);
+    }
     el.appendChild(photoWrap);
     
     // Challenge styling: will be applied after fetching challenge data (async)
@@ -1945,6 +2070,7 @@ function createMemorySpotMarker(spot,mapInstance){
       _pinJustClicked=true;
       setTimeout(function(){_pinJustClicked=false;},300);
       console.log('Memory marker clicked, spot:', spot.name, 'photos:', spot.photos.length);
+      if(sealedPendingFor(spot.photos[0])){openSealedMemoryView(spot.photos[0],spot);return;}
       if(spot.isSidequest||spot.parentChallengeId){
         var challengeId=spot.isSidequest?(spot.photos[0]&&spot.photos[0].logId):spot.parentChallengeId;
         if(challengeId){openChallengeThread(challengeId);return;}
@@ -2632,28 +2758,39 @@ function makeTile(photo, idx, spot){
   img.style.cssText='width:100%;height:100%;object-fit:cover;display:block;';
   tile.appendChild(img);
 
-  // On-photo date stamp: same orange monospace on every photo in the app
+  var sealedPending=sealedPendingFor(photo);
   var ts=photo.timestamp||new Date().toISOString();
   var d=new Date(ts);
-  var months=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
-  var dateStr=d.getDate()+' '+months[d.getMonth()]+' \u2019'+String(d.getFullYear()).slice(2);
-  var stamp=document.createElement('div');
-  stamp.className='film-date-stamp';
-  stamp.textContent=dateStr;
-  tile.appendChild(stamp);
+  if(sealedPending){
+    img.style.visibility='hidden';
+    var can=document.createElement('div');
+    can.style.cssText='position:absolute;inset:0;z-index:2;';
+    can.innerHTML=canisterMarkup(photo.unlocksAt,false);
+    tile.appendChild(can);
+  }
 
-  // Time stamp chip (owner only, short label on small surfaces)
-  try{
-    if(photo.ownerId&&photo.ownerId===myUid()){
-      var info=stampInfoFor(photo.timestamp,photo.takenAtSource,photo.takenAtOffset,photo.stampId);
-      if(info){
-        var chip=document.createElement('div');
-        chip.style.cssText='position:absolute;left:6px;top:6px;max-width:72%;';
-        chip.innerHTML=stampPillHtml(info,false);
-        tile.appendChild(chip);
+  if(!sealedPending){
+    // On-photo date stamp: same orange monospace on every photo in the app
+    var months=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+    var dateStr=d.getDate()+' '+months[d.getMonth()]+' \u2019'+String(d.getFullYear()).slice(2);
+    var stamp=document.createElement('div');
+    stamp.className='film-date-stamp';
+    stamp.textContent=dateStr;
+    tile.appendChild(stamp);
+
+    // Time stamp chip (owner only, short label on small surfaces)
+    try{
+      if(photo.ownerId&&photo.ownerId===myUid()){
+        var info=stampInfoFor(photo.timestamp,photo.takenAtSource,photo.takenAtOffset,photo.stampId);
+        if(info){
+          var chip=document.createElement('div');
+          chip.style.cssText='position:absolute;left:6px;top:6px;max-width:72%;';
+          chip.innerHTML=stampPillHtml(info,false);
+          tile.appendChild(chip);
+        }
       }
-    }
-  }catch(e){}
+    }catch(e){}
+  }
 
   // Bottom gradient with caption + avatar + name/time
   var bottom=document.createElement('div');
@@ -2691,6 +2828,7 @@ function openMemorySingleView(idx, spot){
     window._memSingleIdx=idx;
     window._memSingleSpot=spot;
     var photo=photos[idx];
+    if(sealedPendingFor(photo)){openSealedMemoryView(photo,spot);return;}
 
     var old=document.getElementById('memSingleOverlay');if(old)old.remove();
     var overlay=document.createElement('div');
@@ -2739,6 +2877,13 @@ function openMemorySingleView(idx, spot){
     img.src=photo.url;
     img.style.cssText='width:100%;border-radius:12px;object-fit:cover;';
     photoDiv.appendChild(img);
+    if(sealedReadyFor(photo)){
+      var readyPill=document.createElement('div');
+      readyPill.style.marginTop='8px';
+      readyPill.innerHTML='<span class="stamp-pill stamp-pill--4" role="note">Ready to develop</span>';
+      photoDiv.appendChild(readyPill);
+      attachHoldReveal(photoDiv);
+    }
     content.appendChild(photoDiv);
 
     var details=document.createElement('div');
@@ -2792,6 +2937,19 @@ function openMemorySingleView(idx, spot){
     place.style.cssText='font-size:12px;color:rgba(255,255,255,.4);';
     place.textContent=spot.name||'';
     details.appendChild(place);
+
+    // Note to future you: only readable after the film develops (RLS)
+    if(sealedReadyFor(photo)&&window.EtieCloud&&window.EtieCloud.fetchFutureNote){
+      window.EtieCloud.fetchFutureNote(photo.logId,function(note){
+        try{
+          if(!note)return;
+          var nb=document.createElement('div');
+          nb.style.cssText='margin-top:8px;padding:10px 12px;border-radius:10px;background:rgba(251,191,36,.08);border:1px solid rgba(251,191,36,.25);color:#FBBF24;font-size:12px;';
+          nb.textContent='Note to future you: '+note;
+          details.appendChild(nb);
+        }catch(e){}
+      });
+    }
 
     // With: chips (if tag data exists)
     if(window.EtieCloud&&window.EtieCloud.fetchMemoryTags){
@@ -7020,6 +7178,11 @@ function openLogSheet(pinId,spot,parentChallengeId){
     renderLogPeopleChips();
     var pv=document.getElementById('logPreview');if(pv)pv.innerHTML='';
     var pi=document.getElementById('logPhotoInput');if(pi)pi.value='';
+    var sealCb=document.getElementById('logSeal24');if(sealCb){sealCb.checked=false;sealCb.disabled=false;}
+    var sealWrap=document.getElementById('logSealWrap');if(sealWrap)sealWrap.style.display=_logParentChallengeId?'none':'';
+    var noteWrap=document.getElementById('logFutureNoteWrap');if(noteWrap)noteWrap.style.display='none';
+    var noteEl=document.getElementById('logFutureNote');if(noteEl)noteEl.value='';
+    try{toggleSeal24();}catch(e){}
     var btn=document.getElementById('logUploadBtn');if(btn){btn.disabled=false;btn.textContent='Upload Log';}
     updateOutboxNote();
     var toggleWrap=document.getElementById('logSidequestToggleWrap');
@@ -7151,6 +7314,10 @@ function _doSubmitHangoutLog(){
     if(isSidequest||parentChallengeId){
       visibility=_logChallengeVisibility==='friends'?'connections':'public';
     }
+    // Sealed film: no challenge, no entry, until it develops.
+    var isSealed=document.getElementById('logSeal24')&&document.getElementById('logSeal24').checked;
+    if(isSealed){isSidequest=false;parentChallengeId=null;challengeExpiresAt=null;}
+    var unlocksAt=isSealed?new Date(Date.now()+24*60*60*1000).toISOString():null;
 
     // Read photo date (editable). Only treat it as manual if it really changed.
     var dateInput=document.getElementById('logPhotoDate');
@@ -7181,16 +7348,18 @@ function _doSubmitHangoutLog(){
       try{
         var entries=[];
         if(!tagged.length){
-          entries.push({hookId:pid,nick:me,photoUrl:urlFor,activity:act,title:title,location:location,lat:lat,lng:lng,takenAt:takenIso,takenAtSource:_logTakenAtSource,takenAtOffset:_logTakenAtOffset,timeStampId:timeStampId,districtName:districtName,verified:ok,status:'confirmed',confirmedAt:new Date().toISOString(),visibility:visibility});
+          entries.push({hookId:pid,nick:me,photoUrl:urlFor,activity:act,title:title,location:location,lat:lat,lng:lng,takenAt:takenIso,takenAtSource:_logTakenAtSource,takenAtOffset:_logTakenAtOffset,timeStampId:timeStampId,districtName:districtName,isSealed:isSealed,unlocksAt:unlocksAt,verified:ok,status:'confirmed',confirmedAt:new Date().toISOString(),visibility:visibility});
         }else{
           tagged.forEach(function(u){
-            entries.push({hookId:pid,nick:me,photoUrl:urlFor,activity:act,title:title,location:location,lat:lat,lng:lng,takenAt:takenIso,takenAtSource:_logTakenAtSource,takenAtOffset:_logTakenAtOffset,timeStampId:timeStampId,districtName:districtName,verified:ok,taggedUserId:u.user_id,taggedNickname:u.name||'Someone',status:'pending',visibility:visibility});
+            entries.push({hookId:pid,nick:me,photoUrl:urlFor,activity:act,title:title,location:location,lat:lat,lng:lng,takenAt:takenIso,takenAtSource:_logTakenAtSource,takenAtOffset:_logTakenAtOffset,timeStampId:timeStampId,districtName:districtName,isSealed:isSealed,unlocksAt:unlocksAt,verified:ok,taggedUserId:u.user_id,taggedNickname:u.name||'Someone',status:'pending',visibility:visibility});
           });
         }
         var chain=Promise.resolve();
         entries.forEach(function(en){chain=chain.then(function(){return window.EtieCloud.pushHangoutLog(en);});});
         chain.then(function(){
-          if(tagged.length){
+          if(isSealed){
+            toast('Memory sealed. It develops in 24h.');
+          }else if(tagged.length){
             toast('Memory logged — asked '+tagged.map(function(u){return u.name;}).join(', ')+' to confirm.');
           }else{
             if(ok&&p)bumpPassion(act);
@@ -7221,7 +7390,7 @@ function _doSubmitHangoutLog(){
                 }
               }catch(e){}
             },1000);
-          }else if(_logParentChallengeId){
+          }else if(_logParentChallengeId&&!isSealed){
             // Create entry from this memory
             var cid=_logParentChallengeId;
             _logParentChallengeId=null;
@@ -7245,6 +7414,11 @@ function _doSubmitHangoutLog(){
                 }
               }catch(e){}
             },1000);
+          }
+          // Save the private note before the form is cleared.
+          var futureNote=(document.getElementById('logFutureNote')||{}).value||'';
+          if(isSealed&&futureNote.trim()&&window.EtieCloud&&window.EtieCloud.pushFutureNote){
+            window.EtieCloud.pushFutureNote(futureNote.trim());
           }
           closeLogSheet();
           if(p)renderPinLogs(p.id);

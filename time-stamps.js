@@ -21,7 +21,8 @@
     pint:'<path d="M7 3h9l1.3 16.2a2 2 0 0 1-2 2.1H7.7a2 2 0 0 1-2-2.1L7 3Z"/><path d="M7.3 8h8.4"/><path d="M8 12h7"/>',
     city:'<path d="M3 21h18"/><path d="M5 21V8l5-3v16"/><path d="M10 21V11l5-3v13"/><path d="M15 21V9l4 2v10"/><path d="M7 11h1M7 14h1M12 14h1M17 13h1"/>',
     bolt:'<path d="M13 2 4 14h6l-1 8 9-12h-6l1-8Z"/>',
-    camera:'<path d="M4 7h3l2-3h6l2 3h3a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1Z"/><circle cx="12" cy="13" r="4"/>'
+    camera:'<path d="M4 7h3l2-3h6l2 3h3a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1Z"/><circle cx="12" cy="13" r="4"/>',
+    canister:'<rect x="6" y="4" width="12" height="16" rx="3"/><path d="M6 8h12"/><path d="M9 4V2h6v2"/><path d="M10 12h4M10 16h4"/>'
   };
   function normalize(mins){ mins=Math.floor(Number(mins)||0)%1440; return mins<0?mins+1440:mins; }
   function stampIdForMinutes(mins){

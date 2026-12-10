@@ -1117,13 +1117,15 @@ destination: (typeof window.ETIE!=='undefined' && window.ETIE.trip && window.ETI
           parent_challenge_id:entry.parentChallengeId||null,
           challenge_expires_at:entry.challengeExpiresAt||null
         };
-        // Living Film Roll (Stage 1). If the migration has not been applied
-        // yet, retry without these fields instead of losing the memory.
-        var lfrFields=['taken_at_source','taken_at_offset_minutes','time_stamp_id','district_name'];
+        // Living Film Roll fields (Stages 1-2). If the migrations have not
+        // been applied yet, retry without them instead of losing the memory.
+        var lfrFields=['taken_at_source','taken_at_offset_minutes','time_stamp_id','district_name','is_sealed','unlocks_at'];
         row.taken_at_source=entry.takenAtSource||null;
         row.taken_at_offset_minutes=entry.takenAtOffset==null?null:Number(entry.takenAtOffset);
         row.time_stamp_id=entry.timeStampId||null;
         row.district_name=entry.districtName||null;
+        row.is_sealed=!!entry.isSealed;
+        row.unlocks_at=entry.unlocksAt||null;
         var isMissingColumn=function(msg){
           msg=(msg||'').toLowerCase();
           return msg.indexOf('schema cache')!==-1 ||
@@ -1810,6 +1812,30 @@ destination: (typeof window.ETIE!=='undefined' && window.ETIE.trip && window.ETI
       }).catch(function(){cb([]);});
     }catch(e){try{cb([]);}catch(_){}}
   }
+  // Note to future you: owner-only, and unreadable until the memory unlocks.
+  function pushFutureNote(note, cb){
+    try{
+      if(!client||!session||!note){if(cb)cb(false);return;}
+      client.from(hangoutTable()).select('id').eq('user_id',session.user.id)
+        .order('created_at',{ascending:false}).limit(1).maybeSingle().then(function(r){
+          try{
+            var id=r&&!r.error&&r.data?r.data.id:null;
+            if(!id){if(cb)cb(false);return;}
+            client.from('memory_future_notes').insert({
+              memory_id:id, user_id:session.user.id, note:String(note).slice(0,500)
+            }).then(function(ir){if(cb)cb(!!(ir&&!ir.error));}).catch(function(){if(cb)cb(false);});
+          }catch(e){if(cb)cb(false);}
+        }).catch(function(){if(cb)cb(false);});
+    }catch(e){if(cb)cb(false);}
+  }
+  function fetchFutureNote(memoryId, cb){
+    try{
+      if(!client||!memoryId){if(cb)cb(null);return;}
+      client.from('memory_future_notes').select('note').eq('memory_id',memoryId).maybeSingle().then(function(r){
+        try{if(cb)cb(r&&!r.error&&r.data?r.data.note:null);}catch(e){if(cb)cb(null);}
+      }).catch(function(){if(cb)cb(null);});
+    }catch(e){if(cb)cb(null);}
+  }
   function closeChallenge(challengeId, cb){
     try{
       if(!client||!session){if(cb)cb(false);return;}
@@ -1900,7 +1926,14 @@ destination: (typeof window.ETIE!=='undefined' && window.ETIE.trip && window.ETI
           client.from(CHALLENGES_SCHEMA+'demo_challenge_demo_created_items').select('*').then(function(r){
             var items = r&&!r.error ? r.data||[] : [];
             items.filter(function(i){return i.item_type==='memory'&&i.item_id;}).forEach(function(i){
-              client.from('hangout_logs').delete().eq('id', i.item_id).then(function(){}).catch(function(){});
+              // Demo reset must never unseal or delete a sealed memory, and it
+              // never rewrites taken_at. It only deletes unsealed demo rows.
+              client.from('hangout_logs').delete().eq('id', i.item_id).eq('is_sealed', false).then(function(dr){
+                if(dr&&dr.error){
+                  // is_sealed column not migrated yet: no sealed rows can exist
+                  client.from('hangout_logs').delete().eq('id', i.item_id).then(function(){}).catch(function(){});
+                }
+              }).catch(function(){});
             });
             // Reset demo_created_items
             client.from(CHALLENGES_SCHEMA+'demo_challenge_demo_created_items').delete().neq('id','00000000-0000-0000-0000-000000000000').then(function(){
@@ -2202,6 +2235,8 @@ function fetchChallengeReports(cb){
         try{
           var mem=mr&&!mr.error?mr.data:null;
           if(!mem){if(cb)cb(false);return;}
+          // Sealed film waits until it develops before it can enter a challenge.
+          if(mem.is_sealed&&(!mem.unlocks_at||new Date(mem.unlocks_at).getTime()>Date.now())){if(cb)cb(false);return;}
           client.from(CHALLENGES_SCHEMA+'demo_challenge_challenge_entries').insert({
             challenge_id:challengeId,
             memory_id:memoryId,
@@ -2268,7 +2303,7 @@ function fetchChallengeReports(cb){
     fetchReportedQuestions:fetchReportedQuestions, fetchAnswerMetrics:fetchAnswerMetrics,
     confirmHangout:confirmHangout, markPopupSeen:markPopupSeen, checkHangoutConfirmation:checkHangoutConfirmation,
     fetchMyConfirmations:fetchMyConfirmations,
-    pushSidequest:pushSidequest, fetchSidequest:fetchSidequest, clearSidequest:clearSidequest, fetchAllSidequests:fetchAllSidequests, deleteSidequest:deleteSidequest, fetchActiveChallenges:fetchActiveChallenges, fetchChallenge:fetchChallenge, fetchChallengeEntries:fetchChallengeEntries, fetchVotesForChallenge:fetchVotesForChallenge, voteOnEntry:voteOnEntry, fetchMySidequestEntries:fetchMySidequestEntries, reportChallengeEntry:reportChallengeEntry, fetchChallengeReports:fetchChallengeReports, fetchBlockedUsers:fetchBlockedUsers, createChallengeFromMemory:createChallengeFromMemory, addEntryFromMemory:addEntryFromMemory,
+    pushSidequest:pushSidequest, fetchSidequest:fetchSidequest, clearSidequest:clearSidequest, fetchAllSidequests:fetchAllSidequests, deleteSidequest:deleteSidequest, fetchActiveChallenges:fetchActiveChallenges, fetchChallenge:fetchChallenge, fetchChallengeEntries:fetchChallengeEntries, fetchVotesForChallenge:fetchVotesForChallenge, voteOnEntry:voteOnEntry, fetchMySidequestEntries:fetchMySidequestEntries, reportChallengeEntry:reportChallengeEntry, fetchChallengeReports:fetchChallengeReports, fetchBlockedUsers:fetchBlockedUsers, createChallengeFromMemory:createChallengeFromMemory, addEntryFromMemory:addEntryFromMemory, pushFutureNote:pushFutureNote, fetchFutureNote:fetchFutureNote,
     syncProfile:syncProfile, pushSharedRequest:pushSharedRequest, pushSharedMessage:pushSharedMessage, pushSharedMeetup:pushSharedMeetup,
     pushSharedReview:pushSharedReview, pushSharedReport:pushSharedReport,
     uploadPhoto:uploadPhoto,

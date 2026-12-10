@@ -314,6 +314,18 @@
           <button type="button" class="challenge-dur-pill" id="dur7" onclick="setChallengeDuration(7)" style="flex:1;padding:6px 8px;border-radius:6px;border:1px solid rgba(255,255,255,.16);background:rgba(255,255,255,.05);color:rgba(255,255,255,.6);font-weight:600;font-size:11px;cursor:pointer;">7 days</button>
         </div>
       </div>
+      <div class="field" id="logSealWrap" style="padding:12px;background:rgba(167,139,250,.08);border:1px solid rgba(167,139,250,.25);border-radius:12px;">
+        <label style="display:flex;align-items:center;gap:8px;cursor:pointer;min-height:44px;">
+          <input type="checkbox" id="logSeal24" onchange="toggleSeal24()">
+          <span style="color:var(--stamp-2);font-weight:700;">Seal for 24h</span>
+        </label>
+        <p class="muted small" style="margin:4px 0 0;">Friends see this after it develops. Hidden from everyone else until then.</p>
+      </div>
+      <div class="field" id="logFutureNoteWrap" style="display:none;">
+        <label>Note to future you (never shared)</label>
+        <textarea id="logFutureNote" maxlength="500" rows="2" placeholder="What should future you know?"></textarea>
+        <p class="muted small" style="margin:4px 0 0;">Hidden until the film develops.</p>
+      </div>
       <div class="field"><label>Where did it happen? (optional)</label>
         <div style="display:flex;gap:8px;"><input id="logLocation" maxlength="120" placeholder="Place or area" style="flex:1;"><button class="secondary" id="logUseMapSpot" onclick="useMapSpotForLog()" style="padding:10px 12px;white-space:nowrap;">📍 Use map view</button></div>
         <p class="muted small" style="margin:4px 0 0;" id="logSpotNote">Pan the map to where it happened, then tap Use map view so it shows on your Memory Map.</p>
@@ -620,8 +632,8 @@
   <script src="runtime-config.js"></script>
   <script src="runtime-config.example.js"></script>
   <script src="map-style.js"></script>
-  <script src="time-stamps.js?v=1"></script>
-  <script src="app.js?v=224"></script>
-  <script src="supabase-sync.js?v=138"></script>
+  <script src="time-stamps.js?v=2"></script>
+  <script src="app.js?v=225"></script>
+  <script src="supabase-sync.js?v=139"></script>
 </body>
 </html>

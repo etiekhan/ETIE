@@ -210,6 +210,65 @@ function openSealedMemoryView(photo, spot){
     };
   }catch(e){}
 }
+// District tiers count DISTINCT DAYS, not memories.
+var DISTRICT_TIERS={unlocked:1,regular:3,localLegend:8};
+function districtTierNode(rows){
+  try{
+    var byDistrict={};
+    (rows||[]).forEach(function(r){
+      var name=r.district_name||storedDistrictLabel(r.lat,r.lng);
+      if(!name)return;
+      var d=new Date(r.taken_at);
+      if(isNaN(d.getTime()))return;
+      var key=d.getFullYear()+'-'+(d.getMonth()+1)+'-'+d.getDate();
+      byDistrict[name]=byDistrict[name]||{days:{},count:0};
+      byDistrict[name].days[key]=1;
+      byDistrict[name].count++;
+    });
+    var names=Object.keys(byDistrict);
+    if(!names.length)return null;
+    names.sort(function(a,b){
+      return Object.keys(byDistrict[b].days).length-Object.keys(byDistrict[a].days).length;
+    });
+    var wrap=document.createElement('div');wrap.className='roll-block';
+    var head=document.createElement('div');head.className='roll-head';head.textContent='Districts';
+    wrap.appendChild(head);
+    names.slice(0,5).forEach(function(name){
+      var days=Object.keys(byDistrict[name].days).length;
+      var tier=days>=DISTRICT_TIERS.localLegend?'Local Legend':days>=DISTRICT_TIERS.regular?'Regular':'Unlocked';
+      var row=document.createElement('div');row.className='district-row';
+      row.innerHTML='<span>'+logEsc(name)+'</span><span class="district-tier">'+tier+' \u00b7 '+days+' day'+(days===1?'':'s')+'</span>';
+      wrap.appendChild(row);
+    });
+    return wrap;
+  }catch(e){return null;}
+}
+function monthlyRollNode(rows){
+  try{
+    var now=new Date(),y=now.getFullYear(),m=now.getMonth();
+    var months=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+    var count=(rows||[]).filter(function(r){
+      var d=new Date(r.taken_at);
+      return !isNaN(d.getTime())&&d.getFullYear()===y&&d.getMonth()===m;
+    }).length;
+    var wrap=document.createElement('div');wrap.className='roll-block';
+    var head=document.createElement('div');head.className='roll-head';
+    head.textContent=months[m]+' '+y+' Roll \u00b7 '+count+' frames';
+    wrap.appendChild(head);
+    var strip=document.createElement('div');strip.className='roll-frames';
+    for(var i=0;i<12;i++){
+      var f=document.createElement('span');
+      f.className='roll-frame'+(i<count?' filled':'');
+      strip.appendChild(f);
+    }
+    if(count>12){
+      var more=document.createElement('span');more.className='roll-more';more.textContent='+'+(count-12);
+      strip.appendChild(more);
+    }
+    wrap.appendChild(strip);
+    return wrap;
+  }catch(e){return null;}
+}
 function rhythmNode(counts, approx){
   try{
     var T=window.ETIE_TIME_STAMPS;if(!T)return null;
@@ -1147,7 +1206,10 @@ function renderFootprint(){
             if(info){stampCounts[info.stamp.id]=(stampCounts[info.stamp.id]||0)+1;if(info.approx)stampApprox++;}
           });
           var rhythm=rhythmNode(stampCounts,stampApprox);
-          var appendRhythm=function(){try{if(rhythm&&!rhythm.parentNode)box.appendChild(rhythm);}catch(e){}};
+          var districtTiers=districtTierNode(rows);
+          var monthlyRoll=monthlyRollNode(rows);
+          var extras=[rhythm,districtTiers,monthlyRoll];
+          var appendExtras=function(){try{extras.forEach(function(n){if(n&&!n.parentNode)box.appendChild(n);});}catch(e){}};
           // Sidequests joined/won from real challenge data (demo tables)
           var sidequestsJoined=0;var sidequestsWon=0;
           try{
@@ -1192,7 +1254,7 @@ function renderFootprint(){
                                   var lb=document.createElement('div');lb.className='footprint-label';lb.textContent=it.label;cell.appendChild(lb);
                                   box.appendChild(cell);
                                 });
-                                appendRhythm();
+                                appendExtras();
                               }
                             }catch(e){}
                           });
@@ -1217,7 +1279,7 @@ function renderFootprint(){
             var lb=document.createElement('div');lb.className='footprint-label';lb.textContent=it.label;cell.appendChild(lb);
             box.appendChild(cell);
           });
-          appendRhythm();
+          appendExtras();
         }catch(e){}
       });
     }else{
@@ -4525,6 +4587,19 @@ function renderMemoryFilters(){
       b.onclick=(function(id){return function(){setMemoryFilter(id);};})(f.id);
       group.appendChild(b);
     });
+    // Footprint sub-toggle (inside Memories mode, never a third mode)
+    var fp=document.createElement('button');
+    fp.id='footprintToggle';
+    fp.className='chip filter-status-chip'+(_footprintOn?' active':'');
+    fp.style.padding='7px 12px';
+    fp.style.display='flex';
+    fp.style.alignItems='center';
+    fp.style.gap='6px';
+    fp.setAttribute('aria-pressed',_footprintOn?'true':'false');
+    fp.setAttribute('aria-label','Toggle my footprint view');
+    fp.innerHTML='<svg class="stamp-svg" viewBox="0 0 24 24" aria-hidden="true" focusable="false" style="width:14px;height:14px;"><path d="M12 21s7-5.3 7-11a7 7 0 1 0-14 0c0 5.7 7 11 7 11Z"/><circle cx="12" cy="10" r="2.5"/></svg><span>Footprint</span>';
+    fp.onclick=function(){footprintToggle();};
+    group.appendChild(fp);
     bar.appendChild(group);
 
     // Hide role bar
@@ -5669,6 +5744,7 @@ function renderMemoryAreaSidebar(box){
 function setMapMode(mode){
   try{
     _mapMode=(mode==='memories')?'memories':'hooks';
+    if(_mapMode!=='memories'){_footprintOn=false;hideFootprint();}
     var a=document.getElementById('areaTabHooks'),b=document.getElementById('areaTabMem');
     if(a){a.classList.toggle('active',_mapMode==='hooks');a.setAttribute('aria-pressed',_mapMode==='hooks'?'true':'false');}
     if(b){b.classList.toggle('active',_mapMode==='memories');b.setAttribute('aria-pressed',_mapMode==='memories'?'true':'false');}
@@ -5700,6 +5776,115 @@ function applyMapMode(){
   }catch(e){}
 }
 
+// ---- My Footprint (Stage 3): mist + lantern glow, inside Memories mode ----
+// Uses only the signed-in user's own memories. Static drawing, so there is
+// nothing to animate under prefers-reduced-motion.
+var _footprintOn=false,_footprintRows=[],_footprintCanvas=null,_footprintSprite=null,
+    _footprintRaf=null,_footprintListeners=false,_footprintLastDrawMs=0;
+var FOOTPRINT_LANTERN_M=200;
+function footprintToggle(){
+  try{
+    if(_mapMode!=='memories'){toast('Footprint lives inside Memories mode.');return;}
+    _footprintOn=!_footprintOn;
+    var b=document.getElementById('footprintToggle');
+    if(b){b.classList.toggle('active',_footprintOn);b.setAttribute('aria-pressed',_footprintOn?'true':'false');}
+    if(!_footprintOn){hideFootprint();return;}
+    if(!window.EtieCloud||!window.EtieCloud.fetchMyMemoriesAll){toast('Cloud not ready.');_footprintOn=false;return;}
+    window.EtieCloud.fetchMyMemoriesAll(function(rows){
+      try{
+        var me=myUid();
+        _footprintRows=(rows||[]).filter(function(r){return r&&r.user_id===me&&r.lat!=null&&r.lng!=null;});
+        showFootprint();
+      }catch(e){}
+    });
+  }catch(e){}
+}
+function footprintCanvasEl(){
+  try{
+    if(_footprintCanvas&&_footprintCanvas.parentNode)return _footprintCanvas;
+    var mapEl=document.getElementById('hkMap');if(!mapEl)return null;
+    var c=document.createElement('canvas');
+    c.id='footprintCanvas';
+    c.setAttribute('aria-hidden','true');
+    c.style.cssText='position:absolute;inset:0;z-index:1;pointer-events:none;display:none;';
+    mapEl.appendChild(c);
+    _footprintCanvas=c;
+    return c;
+  }catch(e){return null;}
+}
+function footprintSprite(){
+  try{
+    if(_footprintSprite)return _footprintSprite;
+    var s=document.createElement('canvas');s.width=128;s.height=128;
+    var g=s.getContext('2d');
+    var grd=g.createRadialGradient(64,64,0,64,64,64);
+    grd.addColorStop(0,'rgba(0,0,0,1)');
+    grd.addColorStop(.55,'rgba(0,0,0,.92)');
+    grd.addColorStop(1,'rgba(0,0,0,0)');
+    g.fillStyle=grd;g.fillRect(0,0,128,128);
+    _footprintSprite=s;
+    return s;
+  }catch(e){return null;}
+}
+function showFootprint(){
+  var c=footprintCanvasEl();if(!c)return;
+  c.style.display='block';
+  if(!_footprintListeners&&_map){
+    _footprintListeners=true;
+    var kick=function(){
+      if(_footprintRaf)return;
+      _footprintRaf=requestAnimationFrame(function(){_footprintRaf=null;drawFootprint();});
+    };
+    try{_map.on('move',kick);_map.on('zoom',kick);_map.on('resize',kick);}catch(e){}
+  }
+  drawFootprint();
+}
+function hideFootprint(){
+  try{if(_footprintCanvas)_footprintCanvas.style.display='none';}catch(e){}
+}
+function lanternRadiusPx(lat){
+  try{
+    var z=_map.getZoom();
+    var mpp=156543.03392*Math.cos(lat*Math.PI/180)/Math.pow(2,z);
+    var px=FOOTPRINT_LANTERN_M/mpp;
+    return Math.max(14,Math.min(160,px));
+  }catch(e){return 40;}
+}
+function drawFootprint(){
+  try{
+    if(!_footprintOn||_mapMode!=='memories'||!_map)return;
+    var c=_footprintCanvas;if(!c)return;
+    var el=_map.getContainer();
+    var w=el.clientWidth,h=el.clientHeight;
+    var dpr=Math.min(window.devicePixelRatio||1,2);
+    if(c.width!==Math.round(w*dpr)||c.height!==Math.round(h*dpr)){c.width=Math.round(w*dpr);c.height=Math.round(h*dpr);}
+    c.style.width=w+'px';c.style.height=h+'px';
+    var ctx=c.getContext('2d');
+    var t0=performance.now();
+    ctx.setTransform(dpr,0,0,dpr,0,0);
+    ctx.clearRect(0,0,w,h);
+    // Mist over unvisited areas
+    ctx.fillStyle='rgba(7,4,24,.62)';
+    ctx.fillRect(0,0,w,h);
+    // Lanterns punch soft holes in the mist
+    ctx.globalCompositeOperation='destination-out';
+    var sprite=footprintSprite();
+    _footprintRows.forEach(function(r){
+      var pt=_map.project([Number(r.lng),Number(r.lat)]);
+      var rad=lanternRadiusPx(Number(r.lat));
+      ctx.drawImage(sprite,pt.x-rad,pt.y-rad,rad*2,rad*2);
+    });
+    ctx.globalCompositeOperation='source-over';
+    // Faint amber rim so the glow reads as a lantern, not a hole
+    ctx.strokeStyle='rgba(251,191,36,.16)';ctx.lineWidth=1.5;
+    _footprintRows.forEach(function(r){
+      var pt=_map.project([Number(r.lng),Number(r.lat)]);
+      var rad=lanternRadiusPx(Number(r.lat));
+      ctx.beginPath();ctx.arc(pt.x,pt.y,rad*.62,0,Math.PI*2);ctx.stroke();
+    });
+    _footprintLastDrawMs=performance.now()-t0;
+  }catch(e){}
+}
 function filterMainMemoryMarkers(){
   try{
     if(_mapMode!=='memories')return;

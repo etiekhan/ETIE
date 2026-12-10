@@ -1189,6 +1189,18 @@ destination: (typeof window.ETIE!=='undefined' && window.ETIE.trip && window.ETI
   // Every memory visible to me: ones I logged + ones I was tagged in.
   var _memCache=null, _memCacheTime=0;
   function _invalidateMemCache(){_memCache=null;_memCacheTime=0;}
+  // Like fetchMyMemories but without the 300-row cache cap, for the footprint
+  // and the monthly roll. Other screens keep using fetchMyMemories.
+  function fetchMyMemoriesAll(cb){
+    try{
+      if(!client||!session||typeof cb!=='function'){cb([]);return;}
+      var me=session.user.id;
+      client.from(hangoutTable()).select('*').or('user_id.eq.'+me+',tagged_user_id.eq.'+me)
+        .order('taken_at',{ascending:false}).limit(1000).then(function(r){
+          try{cb(r&&!r.error?(r.data||[]):[]);}catch(e){cb([]);}
+        }).catch(function(){cb([]);});
+    }catch(e){try{cb([]);}catch(_){}}
+  }
   function fetchMyMemories(cb){
     try{
       if(!client||!session||typeof cb!=='function'){cb([]);return;}
@@ -2273,7 +2285,7 @@ function fetchChallengeReports(cb){
     pushHookMessage:pushHookMessage, subscribeHookChat:subscribeHookChat,
     fetchProfile:fetchProfile, fetchOwnProfile:fetchOwnProfile, redeemInvite:redeemInvite,
     pushHangoutLog:pushHangoutLog, fetchHookLogs:fetchHookLogs, fetchUserLogs:fetchUserLogs, updateHangoutLog:updateHangoutLog, fetchTaggedLogs:fetchTaggedLogs,
-    fetchMyMemories:fetchMyMemories, _invalidateMemCache:_invalidateMemCache, deleteHangoutLog:deleteHangoutLog, searchPeople:searchPeople,
+    fetchMyMemories:fetchMyMemories, fetchMyMemoriesAll:fetchMyMemoriesAll, _invalidateMemCache:_invalidateMemCache, deleteHangoutLog:deleteHangoutLog, searchPeople:searchPeople,
     fetchConnections:fetchConnections, exactMatchUser:exactMatchUser, tagUser:tagUser,
     respondToTag:respondToTag, fetchPendingTags:fetchPendingTags, fetchMemoryTags:fetchMemoryTags,
     acceptHookConnection:acceptHookConnection,

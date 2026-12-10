@@ -3,6 +3,153 @@
 var ETIE_KEY = 'etie-v1';
 
 function todayISO(){ try{ var d=new Date(); var m=('0'+(d.getMonth()+1)).slice(-2), day=('0'+d.getDate()).slice(-2); return d.getFullYear()+'-'+m+'-'+day; }catch(e){ return ''; } }
+
+// ---- Living Film Roll: taken-at provenance + time stamps ----
+// taken_at is personal. It is never used for challenges, reputation or ranking.
+var _logTakenAtSource=null,_logTakenAtOffset=null,_logTakenAtInputValue='';
+
+// Read DateTimeOriginal (0x9003) + OffsetTimeOriginal (0x9011) from JPEG EXIF.
+// Runs on the original File, before uploadPhoto() strips metadata with canvas.
+function exifReadDate(view, base){
+  try{
+    var little=view.getUint16(base,false)===0x4949;
+    var g16=function(o){return view.getUint16(o,little);};
+    var g32=function(o){return view.getUint32(o,little);};
+    if(g16(base+2)!==42)return null;
+    var ifd0=base+g32(base+4),exifPtr=null,n=g16(ifd0);
+    for(var i=0;i<n;i++){var e=ifd0+2+i*12;if(g16(e)===0x8769)exifPtr=base+g32(e+8);}
+    if(!exifPtr)return null;
+    var dateStr=null,offStr=null,en=g16(exifPtr);
+    for(var j=0;j<en;j++){
+      var e2=exifPtr+2+j*12,tag=g16(e2),count=g32(e2+4);
+      if(tag!==0x9003&&tag!==0x9011)continue;
+      var vo=count>4?base+g32(e2+8):e2+8,s='';
+      for(var k=0;k<count;k++){var ch=view.getUint8(vo+k);if(ch===0)break;s+=String.fromCharCode(ch);}
+      if(tag===0x9003)dateStr=s.trim();else offStr=s.trim();
+    }
+    if(!dateStr)return null;
+    var mm=dateStr.match(/^(\d{4}):(\d{2}):(\d{2})[ T](\d{2}):(\d{2}):(\d{2})/);
+    if(!mm)return null;
+    var y=+mm[1],mo=+mm[2]-1,d=+mm[3],h=+mm[4],mi=+mm[5],se=+mm[6];
+    var offsetMinutes=null;
+    if(offStr){
+      var om=offStr.match(/^([+-])(\d{2}):?(\d{2})/);
+      if(om)offsetMinutes=(om[1]==='-'?-1:1)*(+om[2]*60+ +om[3]);
+    }
+    var ms=offsetMinutes!=null
+      ? Date.UTC(y,mo,d,h,mi,se)-offsetMinutes*60000
+      : new Date(y,mo,d,h,mi,se).getTime();
+    return {takenAt:new Date(ms).toISOString(),offsetMinutes:offsetMinutes};
+  }catch(e){return null;}
+}
+function readExifTakenAt(file){
+  return new Promise(function(resolve){
+    try{
+      if(!file||!/^image\/jpe?g$/i.test(file.type||'')){resolve(null);return;}
+      var r=new FileReader();
+      r.onload=function(ev){
+        try{
+          var view=new DataView(ev.target.result);
+          if(view.byteLength<12||view.getUint16(0,false)!==0xFFD8){resolve(null);return;}
+          var off=2,len=view.byteLength;
+          while(off+4<len){
+            if(view.getUint8(off)!==0xFF){off++;continue;}
+            var marker=view.getUint8(off+1);
+            if(marker===0xD8){off+=2;continue;}
+            if(marker===0xDA||marker===0xD9)break;
+            var size=view.getUint16(off+2,false);
+            if(marker===0xE1&&view.getUint32(off+4,false)===0x45786966&&view.getUint16(off+8,false)===0){
+              resolve(exifReadDate(view,off+10));return;
+            }
+            off+=2+size;
+          }
+          resolve(null);
+        }catch(e){resolve(null);}
+      };
+      r.onerror=function(){resolve(null);};
+      r.readAsArrayBuffer(file.slice(0,256*1024));
+    }catch(e){resolve(null);}
+  });
+}
+function stampInfoFor(ts, source, offset, stampId){
+  try{
+    var T=window.ETIE_TIME_STAMPS;if(!T)return null;
+    var iso=ts?new Date(ts).toISOString():new Date().toISOString();
+    var id=stampId||T.stampIdFor(iso, offset);
+    var st=T.byId(id);if(!st)return null;
+    var approx=!source||source==='file_modified'||source==='upload';
+    return {stamp:st,approx:approx,n:T.TIME_STAMPS.indexOf(st)+1};
+  }catch(e){return null;}
+}
+function stampIconSvg(name){
+  try{
+    var T=window.ETIE_TIME_STAMPS,paths=T&&T.ICONS?T.ICONS[name]:null;
+    if(!paths)return '';
+    return '<svg class="stamp-svg" viewBox="0 0 24 24" aria-hidden="true" focusable="false">'+paths+'</svg>';
+  }catch(e){return '';}
+}
+function stampPillHtml(info, full){
+  try{
+    if(!info)return '';
+    return '<span class="stamp-pill stamp-pill--'+info.n+'" role="note" aria-label="'+logEsc(info.stamp.label)+'">'
+      +stampIconSvg(info.stamp.icon)
+      +'<span>'+logEsc(full?info.stamp.label:info.stamp.short)+'</span>'
+      +(info.approx?'<span class="stamp-approx">approx</span>':'')
+      +'</span>';
+  }catch(e){return '';}
+}
+function rhythmNode(counts, approx){
+  try{
+    var T=window.ETIE_TIME_STAMPS;if(!T)return null;
+    var wrap=document.createElement('div');wrap.className='rhythm-grid';
+    T.TIME_STAMPS.forEach(function(s,i){
+      var cell=document.createElement('div');
+      cell.className='rhythm-cell stamp-pill--'+(i+1);
+      cell.innerHTML=stampIconSvg(s.icon)+'<span>'+logEsc(s.short)+'</span><strong>'+((counts&&counts[s.id])||0)+'</strong>';
+      wrap.appendChild(cell);
+    });
+    if(approx){
+      var a=document.createElement('div');a.className='rhythm-note';
+      a.textContent=approx+' with an approximate time';
+      wrap.appendChild(a);
+    }
+    return wrap;
+  }catch(e){return null;}
+}
+function storedDistrictLabel(lat,lng){
+  try{
+    if(lat==null||lng==null)return null;
+    if(haversineKm(lat,lng,HK_HOME[0],HK_HOME[1])<=80)return nearestDistrictLabel(lat,lng);
+    if(haversineKm(lat,lng,52.402786,-1.526290)<=40)return 'Coventry';
+    return 'Elsewhere';
+  }catch(e){return null;}
+}
+function applyLogPhotoDateUI(){
+  try{
+    var dt=new Date(_logTakenAt||Date.now());
+    var pad=function(n){return n<10?'0'+n:n;};
+    var val=dt.getFullYear()+'-'+pad(dt.getMonth()+1)+'-'+pad(dt.getDate())+'T'+pad(dt.getHours())+':'+pad(dt.getMinutes());
+    _logTakenAtInputValue=val;
+    var dateInput=document.getElementById('logPhotoDate');
+    if(dateInput)dateInput.value=val;
+    var pv=document.getElementById('logPreview');
+    if(pv){
+      var note=pv.querySelector('.log-taken-note');
+      if(!note){note=document.createElement('div');note.className='muted small log-taken-note';pv.appendChild(note);}
+      note.textContent='Taken: '+fmtWhen(_logTakenAt)+(_logTakenAtSource==='camera'||_logTakenAtSource==='manual'?'':' (approx)');
+    }
+  }catch(e){}
+}
+function markLogDateManual(){
+  try{
+    var dateInput=document.getElementById('logPhotoDate');if(!dateInput||!dateInput.value)return;
+    var parsed=new Date(dateInput.value);if(isNaN(parsed.getTime()))return;
+    _logTakenAt=parsed.getTime();
+    _logTakenAtSource='manual';
+    _logTakenAtOffset=-parsed.getTimezoneOffset();
+    applyLogPhotoDateUI();
+  }catch(e){}
+}
 function uuidv4(){try{return '10000000-1000-4000-8000-100000000000'.replace(/[018]/g,(c)=>(c^crypto.getRandomValues(new Uint8Array(1))[0]&15>>c).toString(16));}catch(e){return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g,(c)=>((c||crypto.randomUUID?crypto.randomUUID():0).toString(16)));}}
 
 function etieDefaults() {
@@ -881,6 +1028,14 @@ function renderFootprint(){
             if(r.location)cities.add(r.location);
             else if(r.lat!=null&&r.lng!=null)cities.add(r.lat.toFixed(2)+','+r.lng.toFixed(2));
           });
+          // Your rhythm: counts per time stamp (owner view)
+          var stampCounts={},stampApprox=0;
+          (rows||[]).forEach(function(r){
+            var info=stampInfoFor(r.taken_at,r.taken_at_source,r.taken_at_offset_minutes,r.time_stamp_id);
+            if(info){stampCounts[info.stamp.id]=(stampCounts[info.stamp.id]||0)+1;if(info.approx)stampApprox++;}
+          });
+          var rhythm=rhythmNode(stampCounts,stampApprox);
+          var appendRhythm=function(){try{if(rhythm&&!rhythm.parentNode)box.appendChild(rhythm);}catch(e){}};
           // Sidequests joined/won from real challenge data (demo tables)
           var sidequestsJoined=0;var sidequestsWon=0;
           try{
@@ -913,18 +1068,19 @@ function renderFootprint(){
                                 sidequestsWon=wonCount;
                                 // Re-render footprint with updated counts
                                 var items=[
-                                  {icon:'🏙️',label:'Cities logged',value:cities.size||0},
-                                  {icon:'⚡',label:'Challenges joined',value:sidequestsJoined+' joined · '+sidequestsWon+' won'},
-                                  {icon:'📸',label:'Memories logged',value:totalMemories}
+                                  {icon:'city',label:'Cities logged',value:cities.size||0},
+                                  {icon:'bolt',label:'Challenges joined',value:sidequestsJoined+' joined · '+sidequestsWon+' won'},
+                                  {icon:'camera',label:'Memories logged',value:totalMemories}
                                 ];
                                 box.innerHTML='';
                                 items.forEach(function(it){
                                   var cell=document.createElement('div');cell.className='footprint-cell';
-                                  var ic=document.createElement('div');ic.className='footprint-icon';ic.textContent=it.icon;cell.appendChild(ic);
+                                  var ic=document.createElement('div');ic.className='footprint-icon';ic.innerHTML=stampIconSvg(it.icon);cell.appendChild(ic);
                                   var vl=document.createElement('div');vl.className='footprint-value';vl.textContent=it.value;cell.appendChild(vl);
                                   var lb=document.createElement('div');lb.className='footprint-label';lb.textContent=it.label;cell.appendChild(lb);
                                   box.appendChild(cell);
                                 });
+                                appendRhythm();
                               }
                             }catch(e){}
                           });
@@ -938,29 +1094,30 @@ function renderFootprint(){
           }catch(e){}
           // Render footprint
           var items=[
-            {icon:'🏙️',label:'Cities logged',value:cities.size||0},
-            {icon:'⚡',label:'Sidequests joined',value:sidequestsJoined+' joined · '+sidequestsWon+' won'},
-            {icon:'📸',label:'Memories logged',value:totalMemories}
+            {icon:'city',label:'Cities logged',value:cities.size||0},
+            {icon:'bolt',label:'Sidequests joined',value:sidequestsJoined+' joined · '+sidequestsWon+' won'},
+            {icon:'camera',label:'Memories logged',value:totalMemories}
           ];
           items.forEach(function(it){
             var cell=document.createElement('div');cell.className='footprint-cell';
-            var ic=document.createElement('div');ic.className='footprint-icon';ic.textContent=it.icon;cell.appendChild(ic);
+            var ic=document.createElement('div');ic.className='footprint-icon';ic.innerHTML=stampIconSvg(it.icon);cell.appendChild(ic);
             var vl=document.createElement('div');vl.className='footprint-value';vl.textContent=it.value;cell.appendChild(vl);
             var lb=document.createElement('div');lb.className='footprint-label';lb.textContent=it.label;cell.appendChild(lb);
             box.appendChild(cell);
           });
+          appendRhythm();
         }catch(e){}
       });
     }else{
       // Fallback: show zeros
       var items=[
-        {icon:'🏙️',label:'Cities logged',value:0},
-        {icon:'⚡',label:'Sidequests joined',value:'0 joined · 0 won'},
-        {icon:'📸',label:'Memories logged',value:0}
+        {icon:'city',label:'Cities logged',value:0},
+        {icon:'bolt',label:'Sidequests joined',value:'0 joined · 0 won'},
+        {icon:'camera',label:'Memories logged',value:0}
       ];
       items.forEach(function(it){
         var cell=document.createElement('div');cell.className='footprint-cell';
-        var ic=document.createElement('div');ic.className='footprint-icon';ic.textContent=it.icon;cell.appendChild(ic);
+        var ic=document.createElement('div');ic.className='footprint-icon';ic.innerHTML=stampIconSvg(it.icon);cell.appendChild(ic);
         var vl=document.createElement('div');vl.className='footprint-value';vl.textContent=it.value;cell.appendChild(vl);
         var lb=document.createElement('div');lb.className='footprint-label';lb.textContent=it.label;cell.appendChild(lb);
         box.appendChild(cell);
@@ -1483,7 +1640,20 @@ function resetAllChallenges(){
 }
 
 function openSettingsModal(){
-  try{var o=document.getElementById('settingsModal');if(o)o.classList.remove('hidden');}catch(e){}
+  try{
+    var o=document.getElementById('settingsModal');if(o)o.classList.remove('hidden');
+    var cb=document.getElementById('showTimeStampsToggle');
+    if(cb)cb.checked=!!(ETIE.local&&ETIE.local.showTimeStamps);
+  }catch(e){}
+}
+function toggleShowTimeStamps(on){
+  try{
+    ETIE.local=ETIE.local||{};
+    ETIE.local.showTimeStamps=!!on;
+    saveState();
+    try{if(window.EtieCloud&&window.EtieCloud.syncProfile)window.EtieCloud.syncProfile();}catch(e){}
+    toast(on?'Time stamps will show on your profile.':'Time stamps are private again.');
+  }catch(e){}
 }
 function closeSettingsModal(){
   try{var o=document.getElementById('settingsModal');if(o)o.classList.add('hidden');}catch(e){}
@@ -1699,10 +1869,10 @@ function groupMemoriesIntoSpots(logs){
           if(d<=MEMORY_GROUP_RADIUS_M && d<bestDist){bestDist=d;bestIdx=i;}
         }
         if(bestIdx>=0){
-          groups[bestIdx].spot.photos.push({url:l.photo_url,caption:l.title||l.location||'',timestamp:l.taken_at||l.created_at||'',logId:l.id,owner:l.nickname||'Someone',ownerId:l.user_id});
+          groups[bestIdx].spot.photos.push({url:l.photo_url,caption:l.title||l.location||'',timestamp:l.taken_at||l.created_at||'',takenAtSource:l.taken_at_source,takenAtOffset:l.taken_at_offset_minutes,stampId:l.time_stamp_id,logId:l.id,owner:l.nickname||'Someone',ownerId:l.user_id});
         }else{
           var key=l.lat.toFixed(4)+','+l.lng.toFixed(4);
-          groups.push({anchor:{lat:l.lat,lng:l.lng},spot:{id:'spot-'+key,name:l.location||l.title||'Hangout',coords:{lat:l.lat,lng:l.lng},owner:l.nickname||'Someone',ownerId:l.user_id,photos:[{url:l.photo_url,caption:l.title||l.location||'',timestamp:l.taken_at||l.created_at||'',logId:l.id,owner:l.nickname||'Someone',ownerId:l.user_id}]}});
+          groups.push({anchor:{lat:l.lat,lng:l.lng},spot:{id:'spot-'+key,name:l.location||l.title||'Hangout',coords:{lat:l.lat,lng:l.lng},owner:l.nickname||'Someone',ownerId:l.user_id,photos:[{url:l.photo_url,caption:l.title||l.location||'',timestamp:l.taken_at||l.created_at||'',takenAtSource:l.taken_at_source,takenAtOffset:l.taken_at_offset_minutes,stampId:l.time_stamp_id,logId:l.id,owner:l.nickname||'Someone',ownerId:l.user_id}]}});
         }
       }catch(e){}
     });
@@ -2462,15 +2632,28 @@ function makeTile(photo, idx, spot){
   img.style.cssText='width:100%;height:100%;object-fit:cover;display:block;';
   tile.appendChild(img);
 
-  // Date stamp (orange monospace) top-right
+  // On-photo date stamp: same orange monospace on every photo in the app
   var ts=photo.timestamp||new Date().toISOString();
   var d=new Date(ts);
   var months=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
   var dateStr=d.getDate()+' '+months[d.getMonth()]+' \u2019'+String(d.getFullYear()).slice(2);
   var stamp=document.createElement('div');
-  stamp.style.cssText='position:absolute;top:6px;right:6px;font-family:monospace;font-size:11px;font-weight:700;color:#fb923c;text-shadow:0 0 8px rgba(251,146,60,.5);background:rgba(0,0,0,.5);padding:2px 6px;border-radius:4px;';
+  stamp.className='film-date-stamp';
   stamp.textContent=dateStr;
   tile.appendChild(stamp);
+
+  // Time stamp chip (owner only, short label on small surfaces)
+  try{
+    if(photo.ownerId&&photo.ownerId===myUid()){
+      var info=stampInfoFor(photo.timestamp,photo.takenAtSource,photo.takenAtOffset,photo.stampId);
+      if(info){
+        var chip=document.createElement('div');
+        chip.style.cssText='position:absolute;left:6px;top:6px;max-width:72%;';
+        chip.innerHTML=stampPillHtml(info,false);
+        tile.appendChild(chip);
+      }
+    }
+  }catch(e){}
 
   // Bottom gradient with caption + avatar + name/time
   var bottom=document.createElement('div');
@@ -2580,6 +2763,14 @@ function openMemorySingleView(idx, spot){
     fullDate.style.cssText='font-size:13px;color:rgba(255,255,255,.6);';
     fullDate.textContent=d.toLocaleString(undefined,{weekday:'long',year:'numeric',month:'long',day:'numeric',hour:'numeric',minute:'2-digit'});
     details.appendChild(fullDate);
+
+    // Time stamp (full label on the memory card, owner only)
+    try{
+      if(photo.ownerId&&photo.ownerId===myUid()){
+        var sinfo=stampInfoFor(photo.timestamp,photo.takenAtSource,photo.takenAtOffset,photo.stampId);
+        if(sinfo){var sp=document.createElement('div');sp.innerHTML=stampPillHtml(sinfo,true);details.appendChild(sp);}
+      }
+    }catch(e){}
 
     // Caption in Syne (with class for edit mode)
     if(photo.caption){
@@ -3060,6 +3251,13 @@ function renderMemoryFeed(spot){
           owner.textContent='by '+photo.owner;
           left.appendChild(owner);
         }
+        // Time stamp chip (owner only)
+        try{
+          if(photo.ownerId&&photo.ownerId===myUid()){
+            var info=stampInfoFor(photo.timestamp,photo.takenAtSource,photo.takenAtOffset,photo.stampId);
+            if(info){var chip=document.createElement('div');chip.style.marginTop='4px';chip.innerHTML=stampPillHtml(info,false);left.appendChild(chip);}
+          }
+        }catch(e){}
         caption.appendChild(left);
         var delBtn=document.createElement('button');
         delBtn.textContent='🗑';
@@ -6301,7 +6499,8 @@ function generateShareImage(challenge, crewWinner, crowdWinner){
     var months=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
     var dateStr=d.getDate()+' '+months[d.getMonth()]+' \u2019'+String(d.getFullYear()).slice(2);
     ctx.font='bold 12px monospace';
-    ctx.fillStyle='#fb923c';
+    var filmStamp=(getComputedStyle(document.documentElement).getPropertyValue('--film-stamp')||'').trim();
+    if(filmStamp)ctx.fillStyle=filmStamp;
     ctx.textAlign='right';
     ctx.fillText(dateStr,780,40);
     // Crew winner (left)
@@ -6800,7 +6999,7 @@ function openLogSheet(pinId,spot,parentChallengeId){
     }
     var me=hookNick();
     if(p&&!(p.members||[]).some(function(m){return m.nick===me;})){toast('Join this hook first to log photos.');return;}
-    _logPinId=p?pinId:null;_logStandalone=!p;_logFile=null;_logTakenAt=0;_logPeople=[];_logSearchResults=[];_logSpot=null;
+    _logPinId=p?pinId:null;_logStandalone=!p;_logFile=null;_logTakenAt=0;_logTakenAtSource=null;_logTakenAtOffset=null;_logTakenAtInputValue='';_logPeople=[];_logSearchResults=[];_logSpot=null;
     // Called from a map tap: keep the tapped point (this reset just cleared it)
     if(spot&&spot.lat!=null)_logSpot={lat:Number(spot.lat),lng:Number(spot.lng)};
     var t=document.getElementById('logHookName');
@@ -6866,20 +7065,27 @@ function openStandaloneLog(){
 function handleLogPhoto(input){
   try{
     var f=input.files&&input.files[0];if(!f)return;
-    _logFile=f;_logTakenAt=f.lastModified||Date.now();
+    _logFile=f;
+    _logTakenAt=f.lastModified||Date.now();
+    _logTakenAtSource=f.lastModified?'file_modified':'upload';
+    _logTakenAtOffset=null;
     var pv=document.getElementById('logPreview');
-    if(pv){pv.innerHTML='';var im=document.createElement('img');im.src=URL.createObjectURL(f);im.style.cssText='width:100%;max-height:180px;object-fit:cover;border-radius:12px;';pv.appendChild(im);
-      var cap=document.createElement('div');cap.className='muted small';cap.textContent='Taken: '+fmtWhen(_logTakenAt);pv.appendChild(cap);}
+    if(pv){pv.innerHTML='';var im=document.createElement('img');im.src=URL.createObjectURL(f);im.style.cssText='width:100%;max-height:180px;object-fit:cover;border-radius:12px;';pv.appendChild(im);}
     // Show editable photo date
     var dateRow=document.getElementById('logPhotoDateRow');
     if(dateRow){dateRow.style.display='block';}
-    var dateInput=document.getElementById('logPhotoDate');
-    if(dateInput){
-      var dt=new Date(_logTakenAt);
-      // Format as YYYY-MM-DDTHH:MM for datetime-local
-      var pad=function(n){return n<10?'0'+n:n;};
-      dateInput.value=dt.getFullYear()+'-'+pad(dt.getMonth()+1)+'-'+pad(dt.getDate())+'T'+pad(dt.getHours())+':'+pad(dt.getMinutes());
-    }
+    applyLogPhotoDateUI();
+    // Read EXIF from the original file before upload strips it
+    readExifTakenAt(f).then(function(exif){
+      try{
+        if(exif&&exif.takenAt){
+          _logTakenAt=new Date(exif.takenAt).getTime();
+          _logTakenAtSource='camera';
+          _logTakenAtOffset=exif.offsetMinutes;
+        }
+        applyLogPhotoDateUI();
+      }catch(e){}
+    });
   }catch(e){}
 }
 function fileToDataURL(file,cb){try{var r=new FileReader();r.onload=function(e){cb(e.target.result);};r.onerror=function(){cb(null);};r.readAsDataURL(file);}catch(e){cb(null);}}
@@ -6946,19 +7152,27 @@ function _doSubmitHangoutLog(){
       visibility=_logChallengeVisibility==='friends'?'connections':'public';
     }
 
-    // Read photo date (editable)
+    // Read photo date (editable). Only treat it as manual if it really changed.
     var dateInput=document.getElementById('logPhotoDate');
     if(dateInput&&dateInput.value){
       var parsed=new Date(dateInput.value);
-      if(!isNaN(parsed.getTime()))_logTakenAt=parsed.getTime();
+      if(!isNaN(parsed.getTime())&&Math.abs(parsed.getTime()-_logTakenAt)>60000){
+        _logTakenAt=parsed.getTime();
+        _logTakenAtSource='manual';
+        _logTakenAtOffset=-parsed.getTimezoneOffset();
+      }
     }
     var taken=_logTakenAt||Date.now();
+    var takenIso=new Date(taken).toISOString();
+    var timeStampId=null;
+    try{timeStampId=window.ETIE_TIME_STAMPS?window.ETIE_TIME_STAMPS.stampIdFor(takenIso,_logTakenAtOffset):null;}catch(e){}
     var ok=false,w=null;
     if(p){w=pinWindow(p);ok=taken>=w.start-5*60*1000&&taken<=w.end+2*3600*1000;}
     var pid=p?(p.cloudId||p.id):null;
     var lat=null,lng=null;
     if(_logSpot){lat=_logSpot.lat;lng=_logSpot.lng;}
     else if(p){lat=p.lat;lng=p.lng;}
+    var districtName=storedDistrictLabel(lat,lng);
     var title=caption||location||act||'Hangout';
     var me=hookNick(), file=_logFile, tagged=(_logPeople||[]).slice(), urlFor=null;
     var btn=document.getElementById('logUploadBtn');
@@ -6967,10 +7181,10 @@ function _doSubmitHangoutLog(){
       try{
         var entries=[];
         if(!tagged.length){
-          entries.push({hookId:pid,nick:me,photoUrl:urlFor,activity:act,title:title,location:location,lat:lat,lng:lng,takenAt:new Date(taken).toISOString(),verified:ok,status:'confirmed',confirmedAt:new Date().toISOString(),visibility:visibility});
+          entries.push({hookId:pid,nick:me,photoUrl:urlFor,activity:act,title:title,location:location,lat:lat,lng:lng,takenAt:takenIso,takenAtSource:_logTakenAtSource,takenAtOffset:_logTakenAtOffset,timeStampId:timeStampId,districtName:districtName,verified:ok,status:'confirmed',confirmedAt:new Date().toISOString(),visibility:visibility});
         }else{
           tagged.forEach(function(u){
-            entries.push({hookId:pid,nick:me,photoUrl:urlFor,activity:act,title:title,location:location,lat:lat,lng:lng,takenAt:new Date(taken).toISOString(),verified:ok,taggedUserId:u.user_id,taggedNickname:u.name||'Someone',status:'pending',visibility:visibility});
+            entries.push({hookId:pid,nick:me,photoUrl:urlFor,activity:act,title:title,location:location,lat:lat,lng:lng,takenAt:takenIso,takenAtSource:_logTakenAtSource,takenAtOffset:_logTakenAtOffset,timeStampId:timeStampId,districtName:districtName,verified:ok,taggedUserId:u.user_id,taggedNickname:u.name||'Someone',status:'pending',visibility:visibility});
           });
         }
         var chain=Promise.resolve();

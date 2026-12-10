@@ -1654,3 +1654,20 @@ body.has-open-card .map-foot { display: none; }
   .polaroid-plus{min-width:44px!important;min-height:44px!important;}
   .polaroid-unpin{min-width:44px!important;min-height:44px!important;opacity:1!important;}
 }
+
+/* ---- Living Film Roll: stamp tokens + surfaces (Stage 1) ---- */
+:root{
+  --stamp-1:#FF3B5C; --stamp-2:#A78BFA; --stamp-3:#38BDF8; --stamp-4:#FACC15;
+  --stamp-5:#C084FC; --stamp-6:#FB923C; --stamp-7:#F43F9E; --film-stamp:#FF6B35;
+}
+.film-date-stamp{position:absolute;top:6px;right:6px;font-family:ui-monospace,Menlo,monospace;font-size:11px;font-weight:700;letter-spacing:.02em;color:var(--film-stamp);text-shadow:0 0 8px color-mix(in srgb,var(--film-stamp) 60%,transparent);background:rgba(0,0,0,.5);padding:2px 6px;border-radius:4px;}
+.stamp-pill{--stamp-c:var(--stamp-3);display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border-radius:999px;border:1px solid var(--stamp-c);color:var(--stamp-c);background:rgba(255,255,255,.04);background:color-mix(in srgb,var(--stamp-c) 15%,transparent);font-size:11px;font-weight:700;line-height:1.2;white-space:nowrap;}
+.stamp-pill--1{--stamp-c:var(--stamp-1)}.stamp-pill--2{--stamp-c:var(--stamp-2)}.stamp-pill--3{--stamp-c:var(--stamp-3)}.stamp-pill--4{--stamp-c:var(--stamp-4)}.stamp-pill--5{--stamp-c:var(--stamp-5)}.stamp-pill--6{--stamp-c:var(--stamp-6)}.stamp-pill--7{--stamp-c:var(--stamp-7)}
+.stamp-svg{width:14px;height:14px;stroke:currentColor;stroke-width:1.6;fill:none;stroke-linecap:round;stroke-linejoin:round;filter:drop-shadow(0 0 5px currentColor);flex-shrink:0;}
+.stamp-approx{font-size:9px;text-transform:uppercase;letter-spacing:.08em;opacity:.72;font-weight:600;}
+.rhythm-grid{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:8px;margin-top:10px;}
+.rhythm-cell{--stamp-c:var(--stamp-3);display:inline-flex;align-items:center;gap:6px;padding:6px 10px;border-radius:10px;background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.08);font-size:11px;color:var(--muted);}
+.rhythm-cell strong{color:var(--stamp-c);font-size:12px;}
+.rhythm-cell .stamp-svg{width:15px;height:15px;color:var(--stamp-c);}
+.rhythm-note{flex-basis:100%;font-size:11px;color:var(--muted);}
+.footprint-icon .stamp-svg{width:18px;height:18px;}

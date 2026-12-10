@@ -252,7 +252,8 @@
         is_onboarded: !!((typeof window.ETIE!=='undefined')&&window.ETIE.onboardingCompleted),
         activity_stats: ((typeof window.ETIE!=='undefined'&&window.ETIE.traveller&&window.ETIE.traveller.activityStats)||{}),
         featured_memories: ((typeof window.ETIE!=='undefined'&&window.ETIE.traveller&&window.ETIE.traveller.featuredMemories)||[]).slice(0,3),
-        photo_url: (function(){try{var ph=(typeof window.ETIE!=='undefined'&&window.ETIE.traveller&&window.ETIE.traveller.photo)||'';return (ph.indexOf('http')===0)?ph.slice(0,500):'';}catch(e){return '';}})()
+        photo_url: (function(){try{var ph=(typeof window.ETIE!=='undefined'&&window.ETIE.traveller&&window.ETIE.traveller.photo)||'';return (ph.indexOf('http')===0)?ph.slice(0,500):'';}catch(e){return '';}})(),
+        show_time_stamps: !!(p.showTimeStamps)
       };
       function tryUpsert(payload){
         return client.from(profTable()).upsert(payload).then(function(r){
@@ -635,7 +636,8 @@ destination: (typeof window.ETIE!=='undefined' && window.ETIE.trip && window.ETI
         stats: row.stats || {rating:4.9, reviews:0, travellersMet:hc},
         tier: tier,
         hostedCount: hc,
-        veteran: veteran
+        veteran: veteran,
+        showTimeStamps: !!row.show_time_stamps
       };
     }catch(e){ return null; }
   }
@@ -1094,7 +1096,7 @@ destination: (typeof window.ETIE!=='undefined' && window.ETIE.trip && window.ETI
     return new Promise(function(resolve){
       try{
         if(!client||!session||!entry){resolve(null);return;}
-        client.from(hangoutTable()).insert({
+        var row={
           hook_id:entry.hookId?String(entry.hookId):null, user_id:session.user.id,
           nickname:entry.nick||'Someone', photo_url:String(entry.photoUrl||'').slice(0,500),
           activity:String(entry.activity||'').slice(0,40),
@@ -1114,7 +1116,31 @@ destination: (typeof window.ETIE!=='undefined' && window.ETIE.trip && window.ETI
           challenge_prompt:entry.challengePrompt||null,
           parent_challenge_id:entry.parentChallengeId||null,
           challenge_expires_at:entry.challengeExpiresAt||null
-        }).then(function(r){resolve(r&&!r.error);}).catch(function(){resolve(null);});
+        };
+        // Living Film Roll (Stage 1). If the migration has not been applied
+        // yet, retry without these fields instead of losing the memory.
+        var lfrFields=['taken_at_source','taken_at_offset_minutes','time_stamp_id','district_name'];
+        row.taken_at_source=entry.takenAtSource||null;
+        row.taken_at_offset_minutes=entry.takenAtOffset==null?null:Number(entry.takenAtOffset);
+        row.time_stamp_id=entry.timeStampId||null;
+        row.district_name=entry.districtName||null;
+        var isMissingColumn=function(msg){
+          msg=(msg||'').toLowerCase();
+          return msg.indexOf('schema cache')!==-1 ||
+            (msg.indexOf('column')!==-1 && (msg.indexOf('does not exist')!==-1||msg.indexOf('could not find')!==-1));
+        };
+        var send=function(payload,isRetry){
+          return client.from(hangoutTable()).insert(payload).then(function(r){
+            if(r&&r.error&&!isRetry&&isMissingColumn(r.error.message)){
+              var retry={};
+              for(var k in payload){if(lfrFields.indexOf(k)===-1)retry[k]=payload[k];}
+              console.warn('Living Film Roll columns missing, retrying without them');
+              return send(retry,true);
+            }
+            resolve(r&&!r.error);
+          }).catch(function(){resolve(null);});
+        };
+        send(row,false);
       }catch(e){resolve(null);}
     });
   }

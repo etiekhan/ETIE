@@ -2278,6 +2278,147 @@ function fetchChallengeReports(cb){
   }
 
   // ---- Expose ----
+  // ===== Engine B — Central territory competition =====
+  function engineBTick(cb){
+    try{
+      if(!client||!session||typeof cb!=='function'){if(cb)cb(false);return;}
+      client.rpc('engine_b_tick',{}).then(function(r){
+        try{if(cb)cb(!r||!r.error,r&&r.data);}catch(e){if(cb)cb(false);}
+      }).catch(function(){if(cb)cb(false);});
+    }catch(e){if(cb)cb(false);}
+  }
+  function engineBJoinLobby(roundId,cb){
+    try{
+      if(!client||!session||typeof cb!=='function'){if(cb)cb(false);return;}
+      client.from('engine_b_round_lobbies').insert({round_id:roundId,user_id:session.user.id}).then(function(r){
+        try{if(cb)cb(!r||!r.error);}catch(e){if(cb)cb(false);}
+      }).catch(function(){if(cb)cb(false);});
+    }catch(e){if(cb)cb(false);}
+  }
+  function engineBLeaveLobby(roundId,cb){
+    try{
+      if(!client||!session||typeof cb!=='function'){if(cb)cb(false);return;}
+      client.from('engine_b_round_lobbies').delete().eq('round_id',roundId).eq('user_id',session.user.id).then(function(r){
+        try{if(cb)cb(!r||!r.error);}catch(e){if(cb)cb(false);}
+      }).catch(function(){if(cb)cb(false);});
+    }catch(e){if(cb)cb(false);}
+  }
+  function engineBSubmitEntry(roundId,lat,lng,photoPath,note,category,memoryId,isScoring,cb){
+    try{
+      if(!client||!session||typeof cb!=='function'){if(cb)cb(false);return;}
+      client.rpc('engine_b_submit_entry',{p_round_id:roundId,p_lat:lat,p_lng:lng,p_photo_path:photoPath,p_note:note||'',p_category:category||'food_drink',p_memory_id:memoryId||null,p_is_scoring:isScoring!==false}).then(function(r){
+        try{if(cb)cb(!r||!r.error,r&&r.data);}catch(e){if(cb)cb(false);}
+      }).catch(function(){if(cb)cb(false);});
+    }catch(e){if(cb)cb(false);}
+  }
+  function engineBCastVote(roundId,entryId,rating,cb){
+    try{
+      if(!client||!session||typeof cb!=='function'){if(cb)cb(false);return;}
+      client.rpc('engine_b_cast_vote',{p_round_id:roundId,p_entry_id:entryId,p_rating:rating}).then(function(r){
+        try{if(cb)cb(!r||!r.error,r&&r.data);}catch(e){if(cb)cb(false);}
+      }).catch(function(){if(cb)cb(false);});
+    }catch(e){if(cb)cb(false);}
+  }
+  function engineBFinalizeRound(roundId,force,cb){
+    try{
+      if(!client||!session||typeof cb!=='function'){if(cb)cb(false);return;}
+      client.rpc('engine_b_finalize_round',{p_round_id:roundId,p_force:force===true}).then(function(r){
+        try{if(cb)cb(!r||!r.error,r&&r.data);}catch(e){if(cb)cb(false);}
+      }).catch(function(){if(cb)cb(false);});
+    }catch(e){if(cb)cb(false);}
+  }
+  function engineBMyPoints(seasonId,cb){
+    try{
+      if(!client||!session||typeof cb!=='function'){if(cb)cb(false);return;}
+      client.rpc('engine_b_my_points',{p_season_id:seasonId}).then(function(r){
+        try{if(cb)cb(!r||!r.error,r&&r.data);}catch(e){if(cb)cb(false);}
+      }).catch(function(){if(cb)cb(false);});
+    }catch(e){if(cb)cb(false);}
+  }
+  function engineBFetchRounds(cb){
+    try{
+      if(!client||!session||typeof cb!=='function'){if(cb)cb([]);return;}
+      client.from('engine_b_rounds').select('*').order('week_number',{ascending:true}).then(function(r){
+        try{cb(r&&!r.error?(r.data||[]):[]);}catch(e){cb([]);}
+      }).catch(function(){cb([]);});
+    }catch(e){try{cb([]);}catch(_){}}
+  }
+  function engineBFetchLobbyCounts(cb){
+    try{
+      if(!client||!session||typeof cb!=='function'){if(cb)cb([]);return;}
+      client.from('engine_b_round_lobby_counts').select('*').then(function(r){
+        try{cb(r&&!r.error?(r.data||[]):[]);}catch(e){cb([]);}
+      }).catch(function(){cb([]);});
+    }catch(e){try{cb([]);}catch(_){}}
+  }
+  function engineBFetchPublicEntries(roundId,cb){
+    try{
+      if(!client||!session||typeof cb!=='function'){if(cb)cb([]);return;}
+      client.from('engine_b_entries_public').select('*').eq('round_id',roundId).order('created_at',{ascending:true}).then(function(r){
+        try{cb(r&&!r.error?(r.data||[]):[]);}catch(e){cb([]);}
+      }).catch(function(){cb([]);});
+    }catch(e){try{cb([]);}catch(_){}}
+  }
+  function engineBFetchPlaces(cb){
+    try{
+      if(!client||!session||typeof cb!=='function'){if(cb)cb([]);return;}
+      client.from('engine_b_places').select('*').order('display_order',{ascending:true}).then(function(r){
+        try{cb(r&&!r.error?(r.data||[]):[]);}catch(e){cb([]);}
+      }).catch(function(){cb([]);});
+    }catch(e){try{cb([]);}catch(_){}}
+  }
+  function engineBFetchPlaceReveals(seasonId,cb){
+    try{
+      if(!client||!session||typeof cb!=='function'){if(cb)cb([]);return;}
+      client.from('engine_b_place_reveals').select('*').eq('season_id',seasonId).order('published_at',{ascending:false}).then(function(r){
+        try{cb(r&&!r.error?(r.data||[]):[]);}catch(e){cb([]);}
+      }).catch(function(){cb([]);});
+    }catch(e){try{cb([]);}catch(_){}}
+  }
+  function engineBFetchStandings(seasonId,cb){
+    try{
+      if(!client||!session||typeof cb!=='function'){if(cb)cb([]);return;}
+      client.from('engine_b_season_standings').select('*').eq('season_id',seasonId).order('total_points',{ascending:false}).then(function(r){
+        try{cb(r&&!r.error?(r.data||[]):[]);}catch(e){cb([]);}
+      }).catch(function(){cb([]);});
+    }catch(e){try{cb([]);}catch(_){}}
+  }
+  function engineBUploadPhoto(file,cb){
+    return new Promise(function(resolve,reject){
+      if(!client||!session){reject('Not signed in');return;}
+      if(!file){reject('No file');return;}
+      if(file.size > 10 * 1024 * 1024){reject('File too large (max 10MB)');return;}
+      var MAX_PX=1920,QUALITY=0.82;
+      var img=new Image();
+      var url=URL.createObjectURL(file);
+      img.onload=function(){
+        try{
+          var w=img.naturalWidth,h=img.naturalHeight;
+          if(w>MAX_PX||h>MAX_PX){var scale=MAX_PX/Math.max(w,h);w=Math.round(w*scale);h=Math.round(h*scale);}
+          var canvas=document.createElement('canvas');
+          canvas.width=w;canvas.height=h;
+          var ctx=canvas.getContext('2d');
+          ctx.drawImage(img,0,0,w,h);
+          URL.revokeObjectURL(url);
+          canvas.toBlob(function(blob){
+            if(!blob){reject('Compression failed');return;}
+            var ext='jpg';
+            var path=session.user.id+'/eb_'+Date.now()+'.'+ext;
+            client.storage.from('engine-b-photos').upload(path,blob,{cacheControl:'3600',upsert:false,contentType:'image/jpeg'}).then(function(up){
+              if(up.error){reject(up.error.message);return;}
+              client.storage.from('engine-b-photos').createSignedUrl(path,60*60*24*30).then(function(su){
+                if(su.error){reject(su.error.message);return;}
+                resolve(su.data.signedUrl);
+              });
+            }).catch(reject);
+          },'image/jpeg',QUALITY);
+        }catch(e){URL.revokeObjectURL(url);reject(e.message||'Compression failed');}
+      };
+      img.onerror=function(){URL.revokeObjectURL(url);reject('Invalid image');};
+      img.src=url;
+    });
+  }
+
   window.EtieCloud={
     init:init, signInWithGoogle:signInWithGoogle, signOut:signOut,
     push:push, pull:pull, status:status,
@@ -2321,6 +2462,11 @@ function fetchChallengeReports(cb){
     uploadPhoto:uploadPhoto,
     deletePhoto:deletePhoto,
     pullShared:pullShared, subscribeReviews:subscribeReviews, subscribeReports:subscribeReports,
+    engineBTick:engineBTick, engineBJoinLobby:engineBJoinLobby, engineBLeaveLobby:engineBLeaveLobby,
+    engineBSubmitEntry:engineBSubmitEntry, engineBCastVote:engineBCastVote, engineBFinalizeRound:engineBFinalizeRound,
+    engineBMyPoints:engineBMyPoints, engineBFetchRounds:engineBFetchRounds, engineBFetchLobbyCounts:engineBFetchLobbyCounts,
+    engineBFetchPublicEntries:engineBFetchPublicEntries, engineBFetchPlaces:engineBFetchPlaces,
+    engineBFetchPlaceReveals:engineBFetchPlaceReveals, engineBFetchStandings:engineBFetchStandings, engineBUploadPhoto:engineBUploadPhoto,
     getClient:function(){return client;}, getSession:function(){return session;}, isSharedOn:isSharedOn
   };
   document.addEventListener('DOMContentLoaded',init);

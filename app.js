@@ -606,8 +606,33 @@ function startOnboarding(){
 // ===== Coventry Onboarding =====
 var ALBANY_LAT=52.402786, ALBANY_LNG=-1.526290;
 
+function requireSignIn(prompt){
+  try{
+    if(isSignedIn())return true;
+    var msg=prompt||'Sign in with Google to continue.';
+    var old=document.getElementById('etieSignInModal');if(old)old.remove();
+    var m=document.createElement('div');
+    m.id='etieSignInModal';
+    m.className='chat-overlay';
+    m.style.cssText='position:fixed;inset:0;z-index:2147483647;display:flex;align-items:center;justify-content:center;background:rgba(10,8,18,.8);';
+    m.innerHTML=''
+    +'<div style="width:min(420px,90vw);max-height:88vh;overflow-y:auto;background:#14101c;border:1px solid rgba(255,255,255,.12);border-radius:20px;color:#fff;padding:28px 24px;text-align:center;position:relative;">'
+    +'<button onclick="document.getElementById(\'etieSignInModal\').remove()" style="position:absolute;top:12px;right:12px;padding:6px 10px;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.16);border-radius:8px;color:rgba(255,255,255,.7);cursor:pointer;font-size:14px;" aria-label="Close">✕</button>'
+    +'<div style="font-size:11px;text-transform:uppercase;letter-spacing:.18em;color:#fb7185;font-weight:800;margin-bottom:12px;">Sign in required</div>'
+    +'<div style="font-size:16px;color:rgba(255,255,255,.9);font-weight:600;margin-bottom:10px;">'+msg+'</div>'
+    +'<div style="font-size:13px;color:rgba(255,255,255,.55);margin-bottom:24px;">You need a Google account to view this area.</div>'
+    +'<button onclick="document.getElementById(\'etieSignInModal\').remove();try{EtieCloud.signInWithGoogle();}catch(e){alert(\'Sign-in failed to load. Hard-refresh the page.\');}" class="primary" style="width:100%;padding:13px 28px;font-size:14px;font-weight:700;border-radius:12px;">Sign in with Google</button>'
+    +'</div>';
+    document.body.appendChild(m);
+    return false;
+  }catch(e){return false;}
+}
+
 function showAlbany303(){
   try{
+    // Albany 303 is members-only: viewable only after Google sign-in.
+    // Guards every entry point (nav button, map pin, onboarding) in one place.
+    if(!requireSignIn('Sign in with Google to view Albany 303.'))return;
     showScreen('map');
     // Remove any existing dynamic modal
     var old=document.getElementById('albanyTestModal');if(old)old.remove();
@@ -689,10 +714,13 @@ function completeOnboarding(){
 function renderAlbanyLorePin(mapInstance){
   try{
     if(!mapInstance||!window.maplibregl)return;
+    if(mapInstance._albanyPin)return; // one pin per map instance
     var el=document.createElement('div');
     el.style.cssText='width:36px;height:36px;border-radius:50%;background:linear-gradient(135deg,#06B6D4,#f43f5e);border:2px solid #fff;box-shadow:0 0 16px rgba(6,182,212,.5),0 0 8px rgba(244,63,94,.3);display:flex;align-items:center;justify-content:center;font-size:16px;cursor:pointer;';
     el.textContent='\u2728';
     el.setAttribute('aria-label','Albany Student Village - Where it all started');
+    // Hidden until signed in; updateAuthHeader() shows it once Google auth lands
+    if(!isSignedIn())el.style.display='none';
     el.onclick=function(e){
       try{e.stopPropagation();e.preventDefault();}catch(_){}
       showAlbany303();
@@ -732,7 +760,7 @@ function renderGateBody(st){
 function showScreen(id){
   try{
     try{if(id==='map'&&gateState()!=='open'){refreshGate();return;}}catch(e){}
-    var panels=['messages','profile','challenges'];
+    var panels=['messages','profile','challenges','engine-b'];
     var want=[id];
     panels.forEach(function(p){var el=document.getElementById(p);if(el)el.classList.toggle('panel-open',want.indexOf(p)!==-1);});
     // Disable map pointer events when a panel is open so map doesn't block
@@ -743,7 +771,8 @@ function showScreen(id){
     }
     if(id==='profile'){renderLiteProfile();try{addQuestionArchiveLink();}catch(e){}}
     if(id==='messages'){try{renderHookChatList();}catch(e){}}
-    if(id==='challenges'){try{renderChallengesScreen();}catch(e){}}
+    if(id==='challenges'){if(!requireSignIn('Sign in with Google to view Challenges.'))return;try{renderChallengesScreen();}catch(e){}}
+    if(id==='engine-b'){if(!requireSignIn('Sign in with Google to play Engine B.'))return;try{renderEngineBScreen();}catch(e){}}
     if(id==='map'){try{initHKMap();if(window.maplibregl&&_map){setTimeout(function(){try{_map.resize();}catch(e){}},120);}renderMapPins();renderChallengePinsOnMap();}catch(e){}}
   }catch(e){}
 }
@@ -930,7 +959,12 @@ function updateAuthHeader(){
     try{ if(typeof renderDerivedBadge==='function')renderDerivedBadge(); }catch(e){}
     var cs=document.getElementById('cloudStatus'); if(cs) cs.style.display=in_?'none':'';
     var am=document.getElementById('avatarMenu'); if(am) am.style.display=in_?'':'none';
-    if(!in_) closeAvatarMenu();
+    // Albany 303 is visible only after Google sign-in (nav button + map pins)
+    var ab=document.getElementById('albanyNavBtn'); if(ab) ab.style.display=in_?'':'none';
+    try{
+      document.querySelectorAll('[aria-label="Albany Student Village - Where it all started"]').forEach(function(el){el.style.display=in_?'flex':'none';});
+    }catch(e){}
+    if(!in_){ closeAvatarMenu(); try{var _abm=document.getElementById('albanyTestModal');if(_abm)_abm.remove();}catch(e){} }
     try{ if(typeof updateAdminVisibility==='function') updateAdminVisibility(); }catch(e){}
   }catch(e){}
 }
@@ -951,6 +985,8 @@ function closeAllModals(){
 
   try{closeHandshakeModal();}catch(_){}
   try{closeAdmin();}catch(_){}
+  try{closeEngineBSubmissionModal();}catch(_){}
+  try{closePlacePanel();}catch(_){}
 }
 function renderHeaderProfile(){
   try{
@@ -4408,6 +4444,13 @@ function onMapTap(e){
     if(_dropMarker){try{_dropMarker.remove();}catch(_){}}
     _dropMarker=new maplibregl.Marker({color:'#3ddc97'}).setLngLat([lng,lat]).addTo(_map);
     _pickMode=null;
+    if(_mapMode==='engine-b'){
+      // Engine B: tap a territory to open its place panel
+      var place=ETIE_ENGINE_B.findPlaceForPoint(lng,lat);
+      if(place){openPlacePanel(place.id);return;}
+      toast('Tap a coloured territory to open its panel.');
+      return;
+    }
     if(_mapMode==='memories'){
       try{openLogSheet(null,{lat:lat,lng:lng,label:nearestDistrictLabel(lat,lng)});}catch(_){}
       return;
@@ -5699,6 +5742,8 @@ function renderAreaSidebar(){
   }catch(e){}
 }
 var _mapMode='hooks';
+var _engineBTerritoryLayers=[];
+var _engineBPlaceColors={};
 var _memFilter='all';
 var _mainMemoryMarkers=[];
 function renderMemoryAreaSidebar(box){
@@ -5743,20 +5788,25 @@ function renderMemoryAreaSidebar(box){
 }
 function setMapMode(mode){
   try{
-    _mapMode=(mode==='memories')?'memories':'hooks';
+    _mapMode=(mode==='memories')?'memories':(mode==='engine-b')?'engine-b':'hooks';
     if(_mapMode!=='memories'){_footprintOn=false;hideFootprint();}
+    // Engine B: hide hook pins and memory pins; render territories instead
+    if(_mapMode==='engine-b'){renderEngineBTerritories();}
     var a=document.getElementById('areaTabHooks'),b=document.getElementById('areaTabMem');
     if(a){a.classList.toggle('active',_mapMode==='hooks');a.setAttribute('aria-pressed',_mapMode==='hooks'?'true':'false');}
     if(b){b.classList.toggle('active',_mapMode==='memories');b.setAttribute('aria-pressed',_mapMode==='memories'?'true':'false');}
     try{renderAreaSidebar();}catch(e){}
-    try{var h=document.getElementById('mapTapHint');if(h)h.textContent=_mapMode==='memories'?'Tap anywhere on the map to log a memory here.':'Click the map to drop a pin and tell travellers what you can show them.';}catch(_){}
+    try{var h=document.getElementById('mapTapHint');if(h)h.textContent=_mapMode==='engine-b'?'Territories — tap a place to open its panel.':_mapMode==='memories'?'Tap anywhere on the map to log a memory here.':'Click the map to drop a pin and tell travellers what you can show them.';}catch(_){}
     if(_mapMode==='memories'){
       renderMemoryFilters();
+    }else if(_mapMode==='engine-b'){
+      // hide hook filter bar, keep engine b clean
+      var bar=document.getElementById('mapFilterBar');if(bar)bar.style.display='none';
     }else{
       renderMapFilter();
     }
     applyMapMode();
-    toast(_mapMode==='memories'?'📸 Memories — everywhere you have actually been.':'🪝 Hooks — people going out.');
+    toast(_mapMode==='engine-b'?'🏁 Engine B — Central territory competition.':_mapMode==='memories'?'📸 Memories — everywhere you have actually been.':'🪝 Hooks — people going out.');
   }catch(e){}
 }
 function applyMapMode(){
@@ -5772,8 +5822,465 @@ function applyMapMode(){
       loadMainMemoryMarkers();
       // Filter memories by current filter
       filterMainMemoryMarkers();
+    }else if(_mapMode==='engine-b'){
+      // Engine B: clear hook pins, render territory polygons
+      try{clearHookPins();}catch(e){}
+      renderEngineBTerritories();
     }
   }catch(e){}
+}
+
+// ===== Engine B — Central territory competition =====
+// Seven curated places rendered as GeoJSON polygons on MapLibre.
+// Coloured by current season holder (neutral grey when unclaimed,
+// holder's colour when held, contested treatment when lead is narrow).
+
+function clearHookPins(){
+  try{
+    _pinMarkers.forEach(function(m){try{m.remove();}catch(e){}});
+    _pinMarkers=[];
+    ['pins','pin-clusters'].forEach(function(id){
+      if(_map&&_map.getLayer(id))_map.removeLayer(id);
+      if(_map&&_map.getSource(id))_map.removeSource(id);
+    });
+    if(_map&&_map._challengeMarkers){_map._challengeMarkers.forEach(function(m){try{m.remove();}catch(e){}});_map._challengeMarkers=[];}
+    if(_map&&_map._memoryMarkers){_map._memoryMarkers.forEach(function(m){try{m.remove();}catch(e){}});_map._memoryMarkers=[];}
+  }catch(e){}
+}
+
+function clearEngineBTerritories(){
+  try{
+    _engineBTerritoryLayers.forEach(function(id){
+      if(_map&&_map.getLayer(id))_map.removeLayer(id);
+      if(_map&&_map.getSource(id))_map.removeSource(id);
+    });
+    _engineBTerritoryLayers=[];
+  }catch(e){}
+}
+
+function placeColorFor(place){
+  try{
+    var holderColor=_engineBPlaceColors[place.id];
+    if(holderColor)return holderColor;
+    return place.display_colour||'#6c757d';
+  }catch(e){return place.display_colour||'#6c757d';}
+}
+
+function renderEngineBTerritories(){
+  try{
+    if(!window.maplibregl||!_map)return;
+    clearEngineBTerritories();
+    var places=window.ETIE_ENGINE_B_PLACES||[];
+    // Render each territory as a fill layer + outline layer
+    places.forEach(function(place){
+      if(!place||!place.is_active)return;
+      var layerId='eb-territory-'+place.id;
+      var sourceId='eb-territory-source-'+place.id;
+      var color=placeColorFor(place);
+      // Remove if exists
+      if(_map.getLayer(layerId))_map.removeLayer(layerId);
+      if(_map.getSource(sourceId))_map.removeSource(sourceId);
+      _map.addSource(sourceId,{type:'geojson',data:{type:'Feature',geometry:place.boundary_geojson}});
+      // Fill
+      _map.addLayer({
+        id:layerId+'-fill',
+        type:'fill',
+        source:sourceId,
+        paint:{
+          'fill-color':color,
+          'fill-opacity':0.14,
+          'fill-antialias':true
+        }
+      });
+      // Outline
+      _map.addLayer({
+        id:layerId+'-line',
+        type:'line',
+        source:sourceId,
+        paint:{
+          'line-color':color,
+          'line-width':2,
+          'line-opacity':0.7
+        }
+      });
+      _engineBTerritoryLayers.push(layerId+'-fill');
+      _engineBTerritoryLayers.push(layerId+'-line');
+    });
+    // Fit map to show all seven territories
+    try{
+      var bounds=new maplibregl.LngLatBounds();
+      places.forEach(function(p){
+        if(!p||!p.boundary_geojson||!p.boundary_geojson.coordinates)return;
+        p.boundary_geojson.coordinates[0].forEach(function(c){bounds.extend([c[0],c[1]]);});
+      });
+      if(!bounds.isEmpty())_map.fitBounds(bounds,{padding:60,maxZoom:15,duration:1000});
+    }catch(e){}
+  }catch(e){console.error('renderEngineBTerritories',e);}
+}
+
+function openPlacePanel(placeId){
+  try{
+    var place=ETIE_ENGINE_B.findPlace(placeId);
+    if(!place)return;
+    closeAllModals();
+    var panel=document.getElementById('engineBPlacePanel');
+    if(!panel){
+      panel=document.createElement('div');
+      panel.id='engineBPlacePanel';
+      panel.className='chat-overlay';
+      panel.style.cssText='position:fixed;inset:0;z-index:2147483647;display:flex;align-items:flex-start;justify-content:flex-end;';
+      panel.onclick=function(e){if(e.target===panel)closePlacePanel();};
+      document.body.appendChild(panel);
+    }
+    var color=placeColorFor(place);
+    panel.innerHTML=''
+    +'<div style="width:min(420px,calc(100vw - 24px));max-height:92vh;overflow-y:auto;background:rgba(20,16,28,.96);border:1px solid rgba(255,255,255,.12);border-radius:20px 0 0 20px;box-shadow:-20px 0 60px rgba(0,0,0,.6);color:#fff;padding:24px;position:relative;">'
+    +'<button onclick="closePlacePanel()" style="position:absolute;top:12px;right:12px;padding:6px 10px;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.16);border-radius:8px;color:rgba(255,255,255,.7);cursor:pointer;font-size:14px;line-height:1;" aria-label="Close place panel">✕</button>'
+    +'<div style="position:absolute;top:16px;left:20px;right:20px;height:4px;border-radius:2px;background:rgba(255,255,255,.12);overflow:hidden;">'
+    +'<div style="height:100%;background:'+color+';width:70%;"></div></div>'
+    +'<div style="display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:12px;">'
+    +'<div style="flex:1;min-width:0;">'
+    +'<div style="font-size:11px;text-transform:uppercase;letter-spacing:.18em;color:'+color+';font-weight:800;margin-bottom:6px;">'+place.place_type+'</div>'
+    +'<h2 style="font-family:var(--font-logo, Syne),sans-serif;font-size:22px;font-weight:800;letter-spacing:-.03em;margin:0 0 4px;color:#fff;">'+place.name+'</h2>'
+    +'<div style="font-size:13px;color:rgba(255,255,255,.65);line-height:1.5;">'+place.description+'</div>'
+    +'</div>'
+    +'<div style="min-width:80px;text-align:right;">'
+    +'<div style="display:inline-block;padding:6px 10px;border-radius:999px;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.16);color:#fff;font-size:11px;font-weight:700;">Territory</div>'
+    +'</div></div>'
+    +'<div style="margin-top:14px;padding-top:14px;border-top:1px solid rgba(255,255,255,.08);">'
+    +'<div style="font-size:11px;text-transform:uppercase;letter-spacing:.15em;color:rgba(255,255,255,.45);font-weight:800;margin-bottom:8px;">Current season holder</div>'
+    +'<div style="display:flex;align-items:center;gap:10px;">'
+    +'<div style="width:32px;height:32px;border-radius:50%;background:'+color+';display:flex;align-items:center;justify-content:center;font-size:14px;font-weight:700;color:#000;">'+color.charAt(1)+'</div>'
+    +'<div><strong style="font-size:15px;color:#fff;">No holder yet</strong><div class="muted small" style="color:rgba(255,255,255,.5);">Unclaimed · neutral</div></div>'
+    +'</div>'
+    +'<div style="margin-top:10px;font-size:12px;color:rgba(255,255,255,.55);">Season influence — not yet calculated.</div>'
+    +'</div>'
+    +'<div style="margin-top:16px;">'
+    +'<div style="font-size:11px;text-transform:uppercase;letter-spacing:.15em;color:rgba(255,255,255,.45);font-weight:800;margin-bottom:8px;">Submit an experience</div>'
+    +'<button onclick="closePlacePanel();openEngineBSubmission(\''+place.id+'\')" style="width:100%;padding:12px 16px;background:'+color+';color:'+(color==='#6c757d'?'#fff':'#000')+';border:0;border-radius:10px;cursor:pointer;font-weight:700;font-size:14px;">Add experience</button>'
+    +'</div>'
+    +'<div style="margin-top:16px;font-size:11px;color:rgba(255,255,255,.4);">Boundaries are manually reviewed polygons. A submission counts for this place only when its location falls inside this territory.</div>'
+    +'</div>';
+    panel.classList.remove('hidden');
+    // Fly to place
+    try{
+      var coords=place.boundary_geojson.coordinates[0];
+      var centerLng=coords.reduce(function(s,c){return s+c[0];},0)/coords.length;
+      var centerLat=coords.reduce(function(s,c){return s+c[1];},0)/coords.length;
+      _map.flyTo({center:[centerLng,centerLat],zoom:16,duration:1000});
+    }catch(e){}
+  }catch(e){console.error('openPlacePanel',e);}
+}
+
+function closePlacePanel(){
+  try{
+    var panel=document.getElementById('engineBPlacePanel');if(panel)panel.classList.add('hidden');
+  }catch(e){}
+}
+
+function openEngineBSubmission(placeId){
+  try{
+    // Find the current open round for this place and open submission
+    var me=myUid();if(!me){toast('Sign in first.');return;}
+    var roundId=null;
+    if(_ebCurrentRound&&_ebCurrentRound.place_id===placeId)roundId=_ebCurrentRound.id;
+    if(!roundId){
+      // Find an open round for this place
+      (_ebRounds||[]).some(function(r){if(r.place_id===placeId&&r.status==='open'){roundId=r.id;return true;}});
+    }
+    if(roundId){openEngineBSubmissionFromScreen(roundId);}else{toast('No open round for this place.');}
+  }catch(e){toast('Submission failed');}
+}
+
+// Engine B map tap: open place panel when tapping a territory
+function onEngineBMapTap(e){
+  try{
+    if(_mapMode!=='engine-b')return;
+    var lngLat=e.lngLat;
+    var place=ETIE_ENGINE_B.findPlaceForPoint(lngLat.lng,lngLat.lat);
+    if(place){openPlacePanel(place.id);return;}
+    // Not inside a territory — show nearest place hint
+    toast('Tap a coloured territory to open its panel.');
+  }catch(e){}
+}
+
+// ===== Engine B — Central territory competition ===== end =====
+
+// ===== Engine B Frontend UI =====
+var _ebCurrentView='lobby';          // lobby | entry | voting | reveal | standings
+var _ebCurrentRound=null;
+var _ebRounds=[];
+var _ebLobbyCounts={};
+var _ebPlaces=[];
+var _ebEntries=[];
+var _ebMyEntry=null;
+var _ebSeasonId=null;
+var _ebStandings=[];
+var _ebUploading=false;
+var _ebDataLoaded=false;
+var _ebRenderCb=null;
+
+function renderEngineBScreen(){
+  try{
+    if(!window.EtieCloud){document.getElementById('engineBContent').innerHTML='<div class="muted small">Cloud not ready.</div>';return;}
+    var me=myUid();
+    if(!me){document.getElementById('engineBContent').innerHTML='<div class="muted small">Sign in to play Engine B.</div><button class="primary" onclick="EtieCloud.signInWithGoogle()">Sign in with Google</button>';return;}
+    document.getElementById('engineBContent').innerHTML='<div class="muted small">Loading Engine B...</div>';
+    _ebDataLoaded=false;
+    engineBFetchAll(function(){
+      try{_ebDataLoaded=true;renderEngineBView();}catch(e){console.error('engineB render',e);document.getElementById('engineBContent').innerHTML='<div class="muted small">Error loading Engine B.</div>';};
+    });
+  }catch(e){console.error('renderEngineBScreen',e);}
+}
+
+function engineBFetchAll(cb){
+  var done=0,total=4,errs=[];
+  function check(){done++;if(done>=total && cb)cb();}
+  window.EtieCloud.engineBFetchRounds(function(rounds){_ebRounds=rounds||[];check();});
+  window.EtieCloud.engineBFetchPlaces(function(places){_ebPlaces=places||[];check();});
+  window.EtieCloud.engineBFetchLobbyCounts(function(counts){_ebLobbyCounts={};(counts||[]).forEach(function(c){_ebLobbyCounts[c.round_id]=c.join_count||0;});check();});
+  check();
+}
+
+// Thin wrappers around window.EtieCloud Engine B methods
+function engineBFetchRounds(cb){if(window.EtieCloud&&window.EtieCloud.engineBFetchRounds)window.EtieCloud.engineBFetchRounds(cb);else cb([]);}
+function engineBFetchPlaces(cb){if(window.EtieCloud&&window.EtieCloud.engineBFetchPlaces)window.EtieCloud.engineBFetchPlaces(cb);else cb([]);}
+function engineBFetchLobbyCounts(cb){if(window.EtieCloud&&window.EtieCloud.engineBFetchLobbyCounts)window.EtieCloud.engineBFetchLobbyCounts(cb);else cb([]);}
+function engineBFetchPublicEntries(roundId,cb){if(window.EtieCloud&&window.EtieCloud.engineBFetchPublicEntries)window.EtieCloud.engineBFetchPublicEntries(roundId,cb);else cb([]);}
+function engineBFetchPlaceReveals(seasonId,cb){if(window.EtieCloud&&window.EtieCloud.engineBFetchPlaceReveals)window.EtieCloud.engineBFetchPlaceReveals(seasonId,cb);else cb([]);}
+function engineBFetchStandings(seasonId,cb){if(window.EtieCloud&&window.EtieCloud.engineBFetchStandings)window.EtieCloud.engineBFetchStandings(seasonId,cb);else cb([]);}
+function engineBJoinLobby(roundId,cb){if(window.EtieCloud&&window.EtieCloud.engineBJoinLobby)window.EtieCloud.engineBJoinLobby(roundId,cb);else cb(false);}
+function engineBLeaveLobby(roundId,cb){if(window.EtieCloud&&window.EtieCloud.engineBLeaveLobby)window.EtieCloud.engineBLeaveLobby(roundId,cb);else cb(false);}
+function engineBSubmitEntry(roundId,lat,lng,photoPath,note,category,memoryId,isScoring,cb){if(window.EtieCloud&&window.EtieCloud.engineBSubmitEntry)window.EtieCloud.engineBSubmitEntry(roundId,lat,lng,photoPath,note,category,memoryId,isScoring,cb);else cb(false);}
+function engineBCastVote(roundId,entryId,rating,cb){if(window.EtieCloud&&window.EtieCloud.engineBCastVote)window.EtieCloud.engineBCastVote(roundId,entryId,rating,cb);else cb(false);}
+function engineBFinalizeRound(roundId,force,cb){if(window.EtieCloud&&window.EtieCloud.engineBFinalizeRound)window.EtieCloud.engineBFinalizeRound(roundId,force,cb);else cb(false);}
+function engineBMyPoints(seasonId,cb){if(window.EtieCloud&&window.EtieCloud.engineBMyPoints)window.EtieCloud.engineBMyPoints(seasonId,cb);else cb(false);}
+function engineBTick(cb){if(window.EtieCloud&&window.EtieCloud.engineBTick)window.EtieCloud.engineBTick(cb);else cb(false);}
+
+function renderEngineBView(){
+  try{
+    var me=myUid();
+    if(!me){document.getElementById('engineBContent').innerHTML='<div class="muted small">Sign in to play.</div>';return;}
+    // Find the active/current round for the season
+    var seasonId=_ebSeasonId;
+    if(!seasonId){
+      // Pick first season from rounds
+      var sids=new Set((_ebRounds||[]).map(function(r){return r.season_id;}));
+      seasonId=sids.size?Array.from(sids)[0]:null;
+      _ebSeasonId=seasonId;
+    }
+    if(!seasonId){document.getElementById('engineBContent').innerHTML='<div class="muted small">No Engine B season found.</div>';return;}
+    var seasonRounds=(_ebRounds||[]).filter(function(r){return r.season_id===seasonId;});
+    if(!seasonRounds.length){document.getElementById('engineBContent').innerHTML='<div class="muted small">No rounds for this season.</div>';return;}
+    // Current round: the first non-revealed round, or the most recent revealed
+    var current=seasonRounds.find(function(r){return r.status!=='revealed'&&r.status!=='void'&&r.status!=='cancelled';})||seasonRounds[0];
+    _ebCurrentRound=current;
+    var lobCount=_ebLobbyCounts[current.id]||0;
+    var myJoined=false;
+    // Check if user joined this round lobby (fetch own lobby row)
+    // We check via the public entries + lobby: if user has an entry, they joined
+    var myEntry=(_ebEntries||[]).find(function(e){return e.user_id===me&&e.round_id===current.id;});
+    _ebMyEntry=myEntry||null;
+
+    var html='';
+    html+='<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">';
+    html+='<div style="flex:1;min-width:0;">';
+    html+='<div style="font-size:11px;text-transform:uppercase;letter-spacing:.18em;color:rgba(255,255,255,.5);font-weight:800;margin-bottom:4px;">Week '+current.week_number+' · '+current.place_id.replace(/-/g,' ').replace(/\b\w/g,function(l){return l.toUpperCase();})+'</div>';
+    html+='<h2 style="font-family:var(--font-logo, Syne),sans-serif;font-size:20px;font-weight:800;letter-spacing:-.03em;margin:0 0 6px;color:#fff;">Engine B Round</h2>';
+    html+='<div style="font-size:13px;color:rgba(255,255,255,.65);line-height:1.5;">Status: <strong style="color:#fff;">'+current.status+'</strong> · Lobby: '+lobCount+' / 4 joined</div>';
+    html+='</div>';
+    html+='<div style="min-width:80px;text-align:right;">';
+    html+='<button onclick="engineBToggleLobby('+JSON.stringify(current.id)+')" class="primary" style="padding:8px 14px;font-size:13px;border-radius:8px;">'+(myJoined?'Leave lobby':'Join lobby')+'</button>';
+    html+='</div></div>';
+
+    // Round status gates
+    if(current.status==='lobby'){
+      html+='<div style="background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.12);border-radius:12px;padding:14px;margin-top:10px;">';
+      html+='<div style="font-size:12px;color:rgba(255,255,255,.8);margin-bottom:8px;">Join the lobby to enter this week\'s territory. Needs 4 joiners to open.</div>';
+      html+='<div style="font-size:11px;color:rgba(255,255,255,.5);">Lobby closes Mon 23:59 HKT · Entries close Sat 23:59 · Voting Sun 00:00–20:59 · Reveal Sun 21:00</div>';
+      html+='</div>';
+    }else if(current.status==='open'){
+      if(myEntry){
+        html+='<div style="background:rgba(34,197,94,.15);border:1px solid rgba(34,197,94,.3);border-radius:12px;padding:14px;margin-top:10px;">';
+        html+='<div style="font-size:12px;color:#86efac;margin-bottom:8px;">✓ You have entered this round</div>';
+        html+='<div style="font-size:11px;color:rgba(255,255,255,.55);">Your submission is locked in. Voting opens when entries close.</div>';
+        html+='</div>';
+      }else{
+        html+='<div style="background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.12);border-radius:12px;padding:14px;margin-top:10px;">';
+        html+='<div style="font-size:12px;color:rgba(255,255,255,.8);margin-bottom:8px;">Submit your experience for this week</div>';
+        html+='<button onclick="openEngineBSubmissionFromScreen('+JSON.stringify(current.id)+')" class="primary" style="width:100%;padding:12px 16px;margin-top:8px;border-radius:10px;cursor:pointer;font-weight:700;">Add experience + photo</button>';
+        html+='</div>';
+      }
+    }else if(current.status==='voting'){
+      renderEngineBVotingSection(current.id, function(votingHtml){
+        document.getElementById('engineBContent').innerHTML=html+votingHtml;
+      });
+      return;
+    }else if(current.status==='revealed'||current.status==='void'||current.status==='cancelled'){
+      renderEngineBRevealSection(current.id, function(revealHtml){
+        document.getElementById('engineBContent').innerHTML=html+revealHtml;
+      });
+      return;
+    }
+    document.getElementById('engineBContent').innerHTML=html;
+  }catch(e){console.error('renderEngineBView',e);document.getElementById('engineBContent').innerHTML='<div class="muted small">Error rendering Engine B view.</div>';}
+}
+
+function engineBToggleLobby(roundId){
+  try{
+    var me=myUid();if(!me)return;
+    // Check if already joined by looking at our entries (proxy) — we need a proper check
+    // For now, try to join; if it fails with duplicate, leave instead
+    engineBJoinLobby(roundId,function(ok){
+      if(ok){toast('Joined lobby');renderEngineBView();return;}
+      // If join failed (already joined or lobby closed), try leave
+      engineBLeaveLobby(roundId,function(ok2){
+        if(ok2){toast('Left lobby');renderEngineBView();}else{toast('Lobby action failed');}
+      });
+    });
+  }catch(e){toast('Lobby action failed');}
+}
+
+function openEngineBSubmissionFromScreen(roundId){
+  try{
+    if(!window.EtieCloud||!window.EtieCloud.engineBUploadPhoto){toast('Cloud not ready.');return;}
+    var me=myUid();if(!me){toast('Sign in first.');return;}
+    var old=document.getElementById('engineBSubmissionModal');if(old)old.remove();
+    var m=document.createElement('div');
+    m.id='engineBSubmissionModal';
+    m.className='chat-overlay';
+    m.style.cssText='position:fixed;inset:0;z-index:2147483647;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.7);';
+    m.onclick=function(e){if(e.target===m)closeEngineBSubmissionModal();};
+    m.innerHTML=''
+    +'<div style="width:min(420px,92vw);max-height:92vh;overflow-y:auto;background:#14101c;border:1px solid rgba(255,255,255,.12);border-radius:20px;color:#fff;padding:24px;position:relative;">'
+    +'<button onclick="closeEngineBSubmissionModal()" style="position:absolute;top:12px;right:12px;padding:6px 10px;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.16);border-radius:8px;color:rgba(255,255,255,.7);cursor:pointer;font-size:14px;" aria-label="Close">✕</button>'
+    +'<div style="font-size:11px;text-transform:uppercase;letter-spacing:.18em;color:rgba(255,255,255,.5);font-weight:800;margin-bottom:10px;">Submit experience</div>'
+    +'<div style="margin-bottom:12px;"><label style="display:block;font-size:12px;color:rgba(255,255,255,.7);margin-bottom:6px;">Photo (required)</label><input type="file" id="ebPhotoFile" accept="image/*" style="width:100%;padding:10px;background:rgba(255,255,255,.05);border:1px dashed rgba(255,255,255,.2);border-radius:8px;color:#fff;"></div>'
+    +'<div style="margin-bottom:12px;"><label style="display:block;font-size:12px;color:rgba(255,255,255,.7);margin-bottom:6px;">Note (max 140 chars)</label><textarea id="ebNote" rows="2" style="width:100%;padding:10px;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.12);border-radius:8px;color:#fff;" placeholder="What happened here?"></textarea></div>'
+    +'<div style="margin-bottom:12px;"><label style="display:block;font-size:12px;color:rgba(255,255,255,.7);margin-bottom:6px;">Category</label><select id="ebCategory" style="width:100%;padding:10px;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.12);border-radius:8px;color:#fff;">'
+    +'<option value="food_drink">Food & Drink</option><option value="social">Social</option><option value="culture_exhibitions">Culture & Exhibitions</option><option value="architecture_design">Architecture & Design</option><option value="events_performances">Events & Performances</option><option value="local_discoveries">Local Discoveries</option><option value="personal_experiences">Personal Experiences</option></select></div>'
+    +'<div id="ebUploadStatus" style="font-size:11px;color:rgba(255,255,255,.5);margin-bottom:12px;"></div>'
+    +'<button id="ebSubmitBtn" onclick="engineBDoSubmit('+JSON.stringify(roundId)+')" class="primary" style="width:100%;padding:12px 16px;background:#22c55e;color:#000;border:0;border-radius:10px;cursor:pointer;font-weight:700;font-size:14px;">Submit entry</button>'
+    +'</div>';
+    document.body.appendChild(m);
+  }catch(e){toast('Submission modal failed');}
+}
+function closeEngineBSubmissionModal(){try{var m=document.getElementById('engineBSubmissionModal');if(m)m.remove();}catch(e){}}
+function engineBDoSubmit(roundId){
+  try{
+    if(_ebUploading)return;
+    var fileInput=document.getElementById('ebPhotoFile');
+    if(!fileInput||!fileInput.files||!fileInput.files[0]){document.getElementById('ebUploadStatus').textContent='Please select a photo.';return;}
+    var file=fileInput.files[0];
+    var note=document.getElementById('ebNote').value;
+    var category=document.getElementById('ebCategory').value;
+    var me=myUid();
+    _ebUploading=true;
+    document.getElementById('ebSubmitBtn').disabled=true;
+    document.getElementById('ebUploadStatus').textContent='Uploading photo…';
+    window.EtieCloud.engineBUploadPhoto(file).then(function(signedUrl){
+      document.getElementById('ebUploadStatus').textContent='Submitting entry…';
+      engineBSubmitEntry(roundId, 0, 0, signedUrl, note, category, null, true, function(ok, data){
+        _ebUploading=false;
+        document.getElementById('ebSubmitBtn').disabled=false;
+        if(ok){toast('Entry submitted!');closeEngineBSubmissionModal();renderEngineBView();}
+        else{document.getElementById('ebUploadStatus').textContent='Submit failed: '+(data||'unknown');}
+      });
+    }).catch(function(err){
+      document.getElementById('ebUploadStatus').textContent='Upload failed: '+err;
+      _ebUploading=false;
+      document.getElementById('ebSubmitBtn').disabled=false;
+    });
+  }catch(e){toast('Submit failed');_ebUploading=false;document.getElementById('ebSubmitBtn').disabled=false;}
+}
+
+function renderEngineBVotingSection(roundId,cb){
+  try{
+    engineBFetchPublicEntries(roundId,function(entries){
+      _ebEntries=entries||[];
+      var me=myUid();
+      var html='';
+      html+='<div style="background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.12);border-radius:12px;padding:14px;margin-top:10px;">';
+      html+='<div style="font-size:12px;color:rgba(255,255,255,.8);font-weight:800;margin-bottom:10px;">Voting — rate each experience 1–5</div>';
+      html+='<div style="font-size:11px;color:rgba(255,255,255,.5);margin-bottom:10px;">Anonymous entries. Your votes stay hidden until reveal.</div>';
+      if(!entries||!entries.length){
+        html+='<div style="font-size:12px;color:rgba(255,255,255,.5);">No entries to vote on yet.</div>';
+      }else{
+        entries.forEach(function(e){
+          var letter=e.letter||'?';
+          var color=('#'+Math.floor(Math.random()*0xffffff)).toString(16);
+          while(color.length<6)color='0'+color;
+          html+='<div style="background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.08);border-radius:10px;padding:12px;margin-bottom:8px;">';
+          html+='<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">';
+          html+='<span style="display:inline-block;width:24px;height:24px;border-radius:50%;background:#'+color+';color:#000;font-weight:800;font-size:13px;text-align:center;line-height:24px;">'+letter+'</span>';
+          html+='<span style="font-size:11px;color:rgba(255,255,255,.55);">'+(e.category||'')+'</span>';
+          html+='</div>';
+          html+='<div style="font-size:13px;color:#fff;margin-bottom:8px;">'+e.note+'</div>';
+          html+='<div style="display:flex;gap:4px;">';
+          for(var r=1;r<=5;r++){
+            html+='<button onclick="engineBCastVoteNow('+JSON.stringify(roundId)+','+JSON.stringify(e.id)+','+r+')" style="flex:1;padding:6px 4px;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.12);border-radius:6px;color:#fff;font-size:11px;cursor:pointer;">★ '+r+'</button>';
+          }
+          html+='</div></div>';
+        });
+      }
+      html+='</div>';
+      if(cb)cb(html);
+    });
+  }catch(e){if(cb)cb('<div class="muted small">Error loading voting.</div>');}
+}
+
+function engineBCastVoteNow(roundId,entryId,rating){
+  try{
+    if(!window.EtieCloud||!window.EtieCloud.engineBCastVote){toast('Cloud not ready.');return;}
+    engineBCastVote(roundId,entryId,rating,function(ok){
+      if(ok){toast('Vote recorded');renderEngineBView();}
+      else{toast('Vote failed');}
+    });
+  }catch(e){toast('Vote failed');}
+}
+
+function renderEngineBRevealSection(roundId,cb){
+  try{
+    engineBFetchPlaceReveals(_ebSeasonId,function(reveals){
+      var reveal=(reveals||[]).find(function(r){return r.round_id===roundId;})||{};
+      var html='';
+      html+='<div style="background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.12);border-radius:12px;padding:14px;margin-top:10px;">';
+      html+='<div style="font-size:12px;color:rgba(255,255,255,.8);font-weight:800;margin-bottom:8px;">Week '+(_ebCurrentRound?(_ebCurrentRound.week_number||'?'):'?')+' Result</div>';
+      if(reveal.round_status==='void'){
+        html+='<div style="color:rgba(255,209,102,.9);">Round voided — fewer than 4 entries. Memories stay, no points awarded.</div>';
+      }else if(reveal.round_status==='cancelled'){
+        html+='<div style="color:rgba(255,209,102,.9);">Round cancelled — fewer than 4 lobby joiners.</div>';
+      }else{
+        html+='<div style="color:rgba(255,255,255,.9);margin-bottom:8px;">'+(reveal.entry_count||0)+' entries · '+(reveal.vote_count||0)+' votes · '+(reveal.voter_count||0)+' voters</div>';
+        html+='<div style="color:rgba(167,139,250,.9);font-weight:700;">Winner score: '+(reveal.winner_score||'—')+' · '+(reveal.place_state||'—')+'</div>';
+        var winners=reveal.weekly_winners||[];
+        if(winners.length){
+          html+='<div style="font-size:11px;text-transform:uppercase;letter-spacing:.15em;color:rgba(255,255,255,.45);font-weight:800;margin-top:10px;margin-bottom:6px;">Weekly winner(s)</div>';
+          winners.forEach(function(w){
+            html+='<div style="display:flex;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid rgba(255,255,255,.06);">';
+            html+='<div style="width:24px;height:24px;border-radius:50%;background:'+(w.colour||'#6c757d')+';display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:700;color:#000;">'+(w.colour||'#6c757d').charAt(1)+'</div>';
+            html+='<div style="flex:1;min-width:0;">';
+            html+='<div style="font-size:13px;color:#fff;font-weight:600;">'+(w.name||'A local')+'</div>';
+            html+='<div style="font-size:11px;color:rgba(255,255,255,.55);">Score: '+(w.score||'—')+'</div>';
+            html+='</div></div>';
+          });
+        }
+      }
+      // Season standings
+      html+='<div style="margin-top:12px;padding-top:12px;border-top:1px solid rgba(255,255,255,.08);">';
+      html+='<div style="font-size:11px;text-transform:uppercase;letter-spacing:.15em;color:rgba(255,255,255,.45);font-weight:800;margin-bottom:6px;">Season standings ('+(_ebSeasonId||'?')+')</div>';
+      var standings=(_ebStandings||[]).filter(function(s){return s.season_id===_ebSeasonId;}).slice(0,5);
+      if(!standings.length){html+='<div style="font-size:12px;color:rgba(255,255,255,.5);">No standings yet.</div>';}
+      standings.forEach(function(s,i){
+        html+='<div style="display:flex;justify-content:space-between;align-items:center;padding:4px 0;font-size:12px;color:#fff;">';
+        html+='<span>#'+(i+1)+' · '+(s.is_holder?'👑 ':'')+(s.user_id===myUid()?'You':(s.user_id.slice(0,8)+'...'))+'</span>';
+        html+='<strong>'+parseFloat(s.total_points||0).toFixed(2)+' pts</strong>';
+        html+='</div>';
+      });
+      html+='</div></div>';
+      if(cb)cb(html);
+    });
+  }catch(e){if(cb)cb('<div class="muted small">Error loading reveal.</div>');}
 }
 
 // ---- My Footprint (Stage 3): mist + lantern glow, inside Memories mode ----
@@ -8340,6 +8847,7 @@ function sendHookMessage(){
 }
 document.addEventListener('DOMContentLoaded',function(){
   restoreAll();
+  try{ updateAuthHeader(); renderHeaderProfile(); }catch(e){}
   try{ initHKMap(); renderMapFilter(); renderMapPins(); }catch(e){}
   try{ if(typeof refreshWeeklyBanner==='function')refreshWeeklyBanner(); }catch(e){}
   // belt-and-braces: re-render once late so slow tiles/session can't leave an empty map

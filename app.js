@@ -628,23 +628,19 @@ function requireSignIn(prompt){
   }catch(e){return false;}
 }
 
-function showAlbany303(){
+function renderAlbany303Screen(){
   try{
-    // Albany 303 is members-only: viewable only after Google sign-in.
-    // Guards every entry point (nav button, map pin, onboarding) in one place.
-    if(!requireSignIn('Sign in with Google to view Albany 303.'))return;
-    showScreen('map');
-    // Remove any existing dynamic modal
-    var old=document.getElementById('albanyTestModal');if(old)old.remove();
-    // Create modal dynamically
-    var m=document.createElement('div');
-    m.id='albanyTestModal';
-    m.style.cssText='position:fixed;top:0;left:0;right:0;bottom:0;z-index:2147483647;background:rgba(10,8,18,.85);display:flex;align-items:center;justify-content:center;backdrop-filter:blur(6px);';
-    m.onclick=function(e){if(e.target===m)m.remove();};
-    var inner=document.createElement('div');
-    inner.style.cssText='width:min(520px,calc(100vw - 32px));max-height:88vh;overflow-y:auto;padding:28px 24px;border-radius:24px;background:rgba(20,16,28,.95);border:1px solid rgba(255,255,255,.14);box-shadow:0 24px 80px rgba(0,0,0,.65);position:relative;color:#f5f3ef;';
-    inner.innerHTML=''
-      +'<button onclick="document.getElementById(\'albanyTestModal\').remove()" style="position:absolute;top:12px;right:12px;padding:6px 10px;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.16);border-radius:8px;color:rgba(255,255,255,.7);cursor:pointer;font-size:14px;line-height:1;" aria-label="Close">✕</button>'
+    // Albany 303 panel, gated exactly like Profile: signed-out users see
+    // the sign-in prompt in index.html (#albanySignedOut) and the story/
+    // photos are never injected into the DOM. Signed-in users get the
+    // story injected into #albanyContent.
+    var signed=false; try{signed=isSignedIn();}catch(e){}
+    var so=document.getElementById('albanySignedOut'); if(so)so.style.display=signed?'none':'';
+    var ac=document.getElementById('albanyContent'); if(ac)ac.style.display=signed?'':'none';
+    if(!signed){ if(ac){ac.innerHTML=''; delete ac.dataset.rendered;} return; }
+    if(ac&&ac.dataset.rendered!=='1'){
+    ac.innerHTML=''
+      +''
       +'<div style="text-align:center;margin-bottom:18px;">'
       +'<div style="font-size:11px;text-transform:uppercase;letter-spacing:.18em;color:#fb7185;font-weight:800;margin-bottom:10px;">Albany 303</div>'
       +'<div style="font-size:16px;font-style:italic;color:rgba(255,255,255,.85);line-height:1.5;margin-bottom:4px;">"Friction is what gives life texture, flavour, meaning."</div>'
@@ -663,14 +659,19 @@ function showAlbany303(){
       +'</div>'
       +'<div style="text-align:center;font-size:12px;color:rgba(255,255,255,.5);margin-bottom:20px;letter-spacing:.05em;">📍 Albany 303 · Coventry</div>'
       +'<div style="text-align:center;">'
-      +'<button class="primary" onclick="completeOnboarding();document.getElementById(\'albanyTestModal\').remove();" style="padding:13px 28px;font-size:14px;font-weight:700;border-radius:12px;width:100%;max-width:360px;">Find your friction... wherever you may be →</button>'
+      +'<button class="primary" onclick="try{completeOnboarding();}catch(e){}" style="padding:13px 28px;font-size:14px;font-weight:700;border-radius:12px;width:100%;max-width:360px;">Find your friction... wherever you may be →</button>'
       +'</div>';
-    m.appendChild(inner);
-    document.body.appendChild(m);
-    // Also fly to Albany
-    setTimeout(function(){
-      try{if(_map)_map.flyTo({center:[ALBANY_LNG,ALBANY_LAT],zoom:14,duration:2000});}catch(e){}
-    },100);
+    ac.dataset.rendered='1';
+    }
+  }catch(e){console.error('renderAlbany303Screen error:',e);}
+}
+
+function showAlbany303(){
+  try{
+    // Open the Albany 303 panel. renderAlbany303Screen() (called from
+    // showScreen) decides what shows: sign-in prompt when signed out,
+    // the story when signed in. No content leaks to signed-out users.
+    showScreen('albany');
   }catch(e){console.error('showAlbany303 error:',e);}
 }
 
@@ -760,7 +761,7 @@ function renderGateBody(st){
 function showScreen(id){
   try{
     try{if(id==='map'&&gateState()!=='open'){refreshGate();return;}}catch(e){}
-    var panels=['messages','profile','challenges','engine-b'];
+    var panels=['messages','profile','challenges','engine-b','albany'];
     var want=[id];
     panels.forEach(function(p){var el=document.getElementById(p);if(el)el.classList.toggle('panel-open',want.indexOf(p)!==-1);});
     // Disable map pointer events when a panel is open so map doesn't block
@@ -769,6 +770,7 @@ function showScreen(id){
       if(id==='map'){mapEl.style.pointerEvents='';}
       else{mapEl.style.pointerEvents='none';}
     }
+    if(id==='albany'){try{renderAlbany303Screen();}catch(e){}}
     if(id==='profile'){renderLiteProfile();try{addQuestionArchiveLink();}catch(e){}}
     if(id==='messages'){try{renderHookChatList();}catch(e){}}
     if(id==='challenges'){if(!requireSignIn('Sign in with Google to view Challenges.'))return;try{renderChallengesScreen();}catch(e){}}
@@ -959,11 +961,12 @@ function updateAuthHeader(){
     try{ if(typeof renderDerivedBadge==='function')renderDerivedBadge(); }catch(e){}
     var cs=document.getElementById('cloudStatus'); if(cs) cs.style.display=in_?'none':'';
     var am=document.getElementById('avatarMenu'); if(am) am.style.display=in_?'':'none';
-    // Albany 303 is visible only after Google sign-in (nav button + map pins)
-    var ab=document.getElementById('albanyNavBtn'); if(ab) ab.style.display=in_?'':'none';
+    // Albany 303 tab stays visible like Profile; its panel content is
+    // gated in renderAlbany303Screen(). The map pin stays signed-in only.
     try{
       document.querySelectorAll('[aria-label="Albany Student Village - Where it all started"]').forEach(function(el){el.style.display=in_?'flex':'none';});
     }catch(e){}
+    try{ renderAlbany303Screen(); }catch(e){}
     if(!in_){ closeAvatarMenu(); try{var _abm=document.getElementById('albanyTestModal');if(_abm)_abm.remove();}catch(e){} }
     try{ if(typeof updateAdminVisibility==='function') updateAdminVisibility(); }catch(e){}
   }catch(e){}
@@ -987,6 +990,8 @@ function closeAllModals(){
   try{closeAdmin();}catch(_){}
   try{closeEngineBSubmissionModal();}catch(_){}
   try{closePlacePanel();}catch(_){}
+  try{var _abm=document.getElementById('albanyTestModal');if(_abm)_abm.remove();}catch(_){}
+  try{var _sim=document.getElementById('etieSignInModal');if(_sim)_sim.remove();}catch(_){}
 }
 function renderHeaderProfile(){
   try{

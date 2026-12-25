@@ -659,7 +659,7 @@ function renderAlbany303Screen(){
       +'</div>'
       +'<div style="text-align:center;font-size:12px;color:rgba(255,255,255,.5);margin-bottom:20px;letter-spacing:.05em;">📍 Albany 303 · Coventry</div>'
       +'<div style="text-align:center;">'
-      +'<button class="primary" onclick="try{completeOnboarding();}catch(e){}try{showScreen(\'map\');}catch(e){}" style="padding:13px 28px;font-size:14px;font-weight:700;border-radius:12px;width:100%;max-width:360px;">Find your friction... wherever you may be →</button>'
+      +'<button class="primary" onclick="albanyFrictionContinue()" style="padding:13px 28px;font-size:14px;font-weight:700;border-radius:12px;width:100%;max-width:360px;">Find your friction... wherever you may be →</button>'
       +'</div>';
     ac.dataset.rendered='1';
     }
@@ -673,6 +673,21 @@ function showAlbany303(){
     // the story when signed in. No content leaks to signed-out users.
     showScreen('albany');
   }catch(e){console.error('showAlbany303 error:',e);}
+}
+
+function albanyFrictionContinue(){
+  try{
+    // Finish onboarding, then leave the Albany panel. Closing the panel
+    // first matters: showScreen('map') returns early while the profile
+    // gate is not open, which would otherwise leave this panel covering
+    // the gate screen and make the button look dead.
+    try{completeOnboarding();}catch(e){}
+    try{var p=document.getElementById('albany');if(p)p.classList.remove('panel-open');}catch(e){}
+    try{var mapEl=document.getElementById('map');if(mapEl)mapEl.style.pointerEvents='';}catch(e){}
+    var st=''; try{st=gateState();}catch(e){}
+    if(st==='profile'||st==='signin'){ try{showScreen('profile');}catch(e){} return; }
+    try{showScreen('map');}catch(e){}
+  }catch(e){console.error('albanyFrictionContinue error:',e);}
 }
 
 function closeIntroStory(){

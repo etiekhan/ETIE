@@ -659,7 +659,7 @@ function renderAlbany303Screen(){
       +'</div>'
       +'<div style="text-align:center;font-size:12px;color:rgba(255,255,255,.5);margin-bottom:20px;letter-spacing:.05em;">📍 Albany 303 · Coventry</div>'
       +'<div style="text-align:center;">'
-      +'<button class="primary" onclick="try{completeOnboarding();}catch(e){}" style="padding:13px 28px;font-size:14px;font-weight:700;border-radius:12px;width:100%;max-width:360px;">Find your friction... wherever you may be →</button>'
+      +'<button class="primary" onclick="try{completeOnboarding();}catch(e){}try{showScreen(\'map\');}catch(e){}" style="padding:13px 28px;font-size:14px;font-weight:700;border-radius:12px;width:100%;max-width:360px;">Find your friction... wherever you may be →</button>'
       +'</div>';
     ac.dataset.rendered='1';
     }

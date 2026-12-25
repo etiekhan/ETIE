@@ -672,6 +672,12 @@ function showAlbany303(){
     // showScreen) decides what shows: sign-in prompt when signed out,
     // the story when signed in. No content leaks to signed-out users.
     showScreen('albany');
+    // Background map flies to Coventry while the story is open
+    // (restores the old modal behaviour).
+    try{if(!_map&&typeof initHKMap==='function')initHKMap();}catch(e){}
+    setTimeout(function(){
+      try{if(_map)_map.flyTo({center:[ALBANY_LNG,ALBANY_LAT],zoom:14,duration:1600});}catch(e){}
+    },60);
   }catch(e){console.error('showAlbany303 error:',e);}
 }
 
@@ -684,6 +690,9 @@ function albanyFrictionContinue(){
     try{completeOnboarding();}catch(e){}
     try{var p=document.getElementById('albany');if(p)p.classList.remove('panel-open');}catch(e){}
     try{var mapEl=document.getElementById('map');if(mapEl)mapEl.style.pointerEvents='';}catch(e){}
+    // Fly back to the user's anchor location (old button behaviour),
+    // now visible because the panel is closed.
+    try{if(_map){var a=getAnchor();_map.flyTo({center:[a.lng,a.lat],zoom:13,duration:1800});}}catch(e){}
     var st=''; try{st=gateState();}catch(e){}
     if(st==='profile'||st==='signin'){ try{showScreen('profile');}catch(e){} return; }
     try{showScreen('map');}catch(e){}

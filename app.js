@@ -688,7 +688,7 @@ function showAlbany303(){
       try{
         if(!_map)return;
         var padRight=(window.innerWidth>760)?512:0;
-        _map.jumpTo({center:[ALBANY_LNG,ALBANY_LAT],zoom:14,padding:{right:padRight}});
+        _map.flyTo({center:[ALBANY_LNG,ALBANY_LAT],zoom:14,duration:2200,padding:{right:padRight}});
       }catch(e){}
     },60);
   }catch(e){console.error('showAlbany303 error:',e);}

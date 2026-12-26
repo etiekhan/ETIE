@@ -680,11 +680,15 @@ function showAlbany303(){
     try{if(!_map&&typeof initHKMap==='function')initHKMap();}catch(e){}
     try{if(_map)renderAlbanyLorePin(_map);}catch(e){}
     try{if(_map&&_map._albanyPin&&isSignedIn())_map._albanyPin.style.display='flex';}catch(e){}
+    // GPS anchoring sets maxBounds around the home anchor; Coventry is far
+    // outside them, so the camera would be clamped back to Hong Kong.
+    // Clear the bounds (restored after the return flight) and teleport.
+    try{if(_map){_map.stop();_map.setMaxBounds(null);}}catch(e){}
     setTimeout(function(){
       try{
         if(!_map)return;
         var padRight=(window.innerWidth>760)?512:0;
-        _map.flyTo({center:[ALBANY_LNG,ALBANY_LAT],zoom:14,duration:1600,padding:{right:padRight}});
+        _map.jumpTo({center:[ALBANY_LNG,ALBANY_LAT],zoom:14,padding:{right:padRight}});
       }catch(e){}
     },60);
   }catch(e){console.error('showAlbany303 error:',e);}
@@ -702,6 +706,8 @@ function albanyFrictionContinue(){
     // Fly back to the user's anchor location (old button behaviour),
     // now visible because the panel is closed.
     try{if(_map){var a=getAnchor();_map.flyTo({center:[a.lng,a.lat],zoom:13,duration:1800});}}catch(e){}
+    // Restore the home-anchor bounds after the flight back lands.
+    setTimeout(function(){try{if(_map)_map.setMaxBounds(anchorBounds(getAnchor()));}catch(e){}},2000);
     var st=''; try{st=gateState();}catch(e){}
     if(st==='profile'||st==='signin'){ try{showScreen('profile');}catch(e){} return; }
     try{showScreen('map');}catch(e){}
@@ -4251,7 +4257,8 @@ function applyDerivedRole(role,why){
         var fx=ETIE.lastFix;
         if(fx&&fx.lat!=null){
           ETIE.anchor={lat:fx.lat,lng:fx.lng,label:areaLabel(fx.lat,fx.lng)};
-          if(!ETIE._anchored&&_map){
+          var _albanyOpen=false; try{var _ap=document.getElementById('albany');_albanyOpen=!(!_ap||!_ap.classList.contains('panel-open'));}catch(e){}
+          if(!ETIE._anchored&&_map&&!_albanyOpen){
             ETIE._anchored=true;
             try{_map.setMaxBounds(anchorBounds(ETIE.anchor));}catch(e){}
             try{_map.flyTo({center:[fx.lng,fx.lat],zoom:13,duration:1200});}catch(e){}

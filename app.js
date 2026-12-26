@@ -673,10 +673,19 @@ function showAlbany303(){
     // the story when signed in. No content leaks to signed-out users.
     showScreen('albany');
     // Background map flies to Coventry while the story is open
-    // (restores the old modal behaviour).
+    // (restores the old modal behaviour). The Albany panel is anchored
+    // to the right (#albany.overlay-panel in styles.css), so offset the
+    // flight by the panel width on wide screens — Coventry and its pin
+    // stay visible in the uncovered map area beside the panel.
     try{if(!_map&&typeof initHKMap==='function')initHKMap();}catch(e){}
+    try{if(_map)renderAlbanyLorePin(_map);}catch(e){}
+    try{if(_map&&_map._albanyPin&&isSignedIn())_map._albanyPin.style.display='flex';}catch(e){}
     setTimeout(function(){
-      try{if(_map)_map.flyTo({center:[ALBANY_LNG,ALBANY_LAT],zoom:14,duration:1600});}catch(e){}
+      try{
+        if(!_map)return;
+        var padRight=(window.innerWidth>760)?512:0;
+        _map.flyTo({center:[ALBANY_LNG,ALBANY_LAT],zoom:14,duration:1600,padding:{right:padRight}});
+      }catch(e){}
     },60);
   }catch(e){console.error('showAlbany303 error:',e);}
 }
@@ -750,6 +759,7 @@ function renderAlbanyLorePin(mapInstance){
       try{e.stopPropagation();e.preventDefault();}catch(_){}
       showAlbany303();
     };
+    mapInstance._albanyPin=el;
     new maplibregl.Marker({element:el,anchor:'center'}).setLngLat([ALBANY_LNG,ALBANY_LAT]).addTo(mapInstance);
   }catch(e){}
 }
@@ -988,6 +998,12 @@ function updateAuthHeader(){
     // Albany 303 tab stays visible like Profile; its panel content is
     // gated in renderAlbany303Screen(). The map pin stays signed-in only.
     try{
+      // Toggle via the stored pin refs: MapLibre overwrites the marker's
+      // aria-label with "Map marker", so an attribute selector can't find it.
+      var _pinMaps=[];
+      try{if(typeof _map!=='undefined'&&_map)_pinMaps.push(_map);}catch(e){}
+      try{if(typeof _memoryMapFull!=='undefined'&&_memoryMapFull)_pinMaps.push(_memoryMapFull);}catch(e){}
+      _pinMaps.forEach(function(m){ try{if(m._albanyPin)m._albanyPin.style.display=in_?'flex':'none';}catch(e){} });
       document.querySelectorAll('[aria-label="Albany Student Village - Where it all started"]').forEach(function(el){el.style.display=in_?'flex':'none';});
     }catch(e){}
     try{ renderAlbany303Screen(); }catch(e){}

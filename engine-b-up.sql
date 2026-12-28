@@ -1144,6 +1144,7 @@ declare
   v_joined int;
   v_started uuid[] := '{}'::uuid[];
   v_cancelled uuid[] := '{}'::uuid[];
+  v_opened uuid[] := '{}'::uuid[];
   v_entered uuid[] := '{}'::uuid[];
   v_revealed uuid[] := '{}'::uuid[];
 begin
@@ -1166,6 +1167,21 @@ begin
       update engine_b_seasons set status = 'cancelled' where id = v_s.id;
       v_cancelled := v_cancelled || v_s.id;
     end if;
+  end loop;
+
+  -- (a2) Weekly: pending -> entries_open at entries_open_at (Wed 18:00).
+  -- After lobby activation so a cancelled season never opens entries;
+  -- loop (b) below then closes the week if its window already passed.
+  for v_s in
+    select w.* from engine_b_weeks w
+    join engine_b_seasons s on s.id = w.season_id
+    where w.status = 'pending' and s.status = 'active'
+      and now() >= w.entries_open_at
+    order by w.entries_open_at
+  loop
+    update engine_b_weeks set status = 'entries_open'
+    where id = v_s.id and status = 'pending';
+    if found then v_opened := v_opened || v_s.id; end if;
   end loop;
 
   -- (b) Weekly: entries_open -> voting at Mon 12:00
@@ -1209,10 +1225,20 @@ begin
     perform engine_b_finalize_season(v_s.id, false);
   end loop;
 
+  -- (e) Cleanup: delete private points ledger at season end + 30 days.
+  for v_s in
+    select s.* from engine_b_seasons s
+    where s.status in ('completed','cancelled','archived')
+      and now() >= s.ends_at + interval '30 days'
+  loop
+    perform engine_b_cleanup_season(v_s.id);
+  end loop;
+
   return json_build_object(
     'ok', true,
     'started', to_jsonb(v_started),
     'cancelled', to_jsonb(v_cancelled),
+    'weeks_opened', to_jsonb(v_opened),
     'entries_closed', to_jsonb(v_entered),
     'revealed', to_jsonb(v_revealed)
   );

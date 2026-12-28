@@ -6032,15 +6032,12 @@ function closePlacePanel(){
 
 function openEngineBSubmission(placeId){
   try{
-    // Find the current open round for this place and open submission
+    // Entries are weekly and place is decided server-side from your
+    // coordinates, so any entries-open week works from any place panel.
     var me=myUid();if(!me){toast('Sign in first.');return;}
-    var roundId=null;
-    if(_ebCurrentRound&&_ebCurrentRound.place_id===placeId)roundId=_ebCurrentRound.id;
-    if(!roundId){
-      // Find an open round for this place
-      (_ebRounds||[]).some(function(r){if(r.place_id===placeId&&r.status==='open'){roundId=r.id;return true;}});
-    }
-    if(roundId){openEngineBSubmissionFromScreen(roundId);}else{toast('No open round for this place.');}
+    var week=(_ebWeeks||[]).find(function(w){return w.status==='entries_open';});
+    if(week&&_ebSeasonId){openEngineBSubmissionFromScreen(_ebSeasonId,week.week_number);}
+    else{showScreen('engine-b');toast('No week is open for entries right now — see Engine B.');}
   }catch(e){toast('Submission failed');}
 }
 
@@ -6058,145 +6055,237 @@ function onEngineBMapTap(e){
 
 // ===== Engine B — Central territory competition ===== end =====
 
-// ===== Engine B Frontend UI =====
-var _ebCurrentView='lobby';          // lobby | entry | voting | reveal | standings
-var _ebCurrentRound=null;
-var _ebRounds=[];
-var _ebLobbyCounts={};
-var _ebPlaces=[];
-var _ebEntries=[];
-var _ebMyEntry=null;
+// ===== Engine B Frontend UI (month-long season) =====
+var _ebSeason=null;
 var _ebSeasonId=null;
+var _ebWeeks=[];
+var _ebCurrentWeek=null;
+var _ebPlaces=[];
+var _ebLobbyCount=0;
+var _ebMyJoined=false;
 var _ebStandings=[];
+var _ebCrowns=[];
+var _ebMyPointsVal=null;
 var _ebUploading=false;
-var _ebDataLoaded=false;
-var _ebRenderCb=null;
+var _ebSubmitLat=null;
+var _ebSubmitLng=null;
+
+function engineBEsc(s){try{return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');}catch(e){return '';}}
+function engineBFmtDate(x){try{return new Date(x).toLocaleString('en-GB',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'});}catch(e){return '';}}
+function engineBPlaceName(id){try{var p=(_ebPlaces||[]).find(function(x){return x.id===id;});return p?(p.name_en||id):String(id||'').replace(/-/g,' ');}catch(e){return id||'';}}
 
 function renderEngineBScreen(){
   try{
-    if(!window.EtieCloud){document.getElementById('engineBContent').innerHTML='<div class="muted small">Cloud not ready.</div>';return;}
-    var me=myUid();
-    if(!me){document.getElementById('engineBContent').innerHTML='<div class="muted small">Sign in to play Engine B.</div><button class="primary" onclick="EtieCloud.signInWithGoogle()">Sign in with Google</button>';return;}
-    document.getElementById('engineBContent').innerHTML='<div class="muted small">Loading Engine B...</div>';
-    _ebDataLoaded=false;
-    engineBFetchAll(function(){
-      try{_ebDataLoaded=true;renderEngineBView();}catch(e){console.error('engineB render',e);document.getElementById('engineBContent').innerHTML='<div class="muted small">Error loading Engine B.</div>';};
+    var box=document.getElementById('engineBContent');if(!box)return;
+    if(!window.EtieCloud){box.innerHTML='<div class="muted small">Cloud not ready.</div>';return;}
+    if(!myUid()){box.innerHTML='<div class="muted small">Sign in to play Engine B.</div><button class="primary" onclick="EtieCloud.signInWithGoogle()">Sign in with Google</button>';return;}
+    box.innerHTML='<div class="muted small">Loading Engine B...</div>';
+    // Advance any due lifecycle transitions first (stale-reveal-on-load).
+    engineBTick(function(){
+      engineBFetchAll(function(){
+        try{renderEngineBView();}catch(e){console.error('engineB render',e);box.innerHTML='<div class="muted small">Error loading Engine B.</div>';}
+      });
     });
   }catch(e){console.error('renderEngineBScreen',e);}
 }
 
 function engineBFetchAll(cb){
-  var done=0,total=4,errs=[];
-  function check(){done++;if(done>=total && cb)cb();}
-  window.EtieCloud.engineBFetchRounds(function(rounds){_ebRounds=rounds||[];check();});
-  window.EtieCloud.engineBFetchPlaces(function(places){_ebPlaces=places||[];check();});
-  window.EtieCloud.engineBFetchLobbyCounts(function(counts){_ebLobbyCounts={};(counts||[]).forEach(function(c){_ebLobbyCounts[c.round_id]=c.join_count||0;});check();});
-  check();
+  var seasonId=null;
+  function pickSeason(seasons){
+    seasons=seasons||[];
+    return seasons.find(function(s){return s.status==='active';})
+        || seasons.find(function(s){return s.status==='lobby';})
+        || seasons.find(function(s){return s.status==='completed';})
+        || seasons[0] || null;
+  }
+  engineBFetchSeasons(function(seasons){
+    _ebSeason=pickSeason(seasons);
+    seasonId=_ebSeason?_ebSeason.id:null;
+    _ebSeasonId=seasonId;
+    if(!seasonId){cb&&cb();return;}
+    engineBFetchWeeks(seasonId,function(weeks){
+      _ebWeeks=(weeks||[]).slice().sort(function(a,b){return a.week_number-b.week_number;});
+      engineBFetchPlaces(function(places){
+        _ebPlaces=places||[];
+        engineBFetchLobbyCounts(function(counts){
+          var row=(counts||[]).find(function(c){return c.season_id===seasonId;});
+          _ebLobbyCount=row?(row.join_count||0):0;
+          engineBFetchStandings(seasonId,function(standings){
+            _ebStandings=standings||[];
+            engineBFetchCrowns(seasonId,function(crowns){
+              _ebCrowns=crowns||[];
+              engineBFetchMyLobby(seasonId,function(joined){
+                _ebMyJoined=!!joined;
+                engineBMyPoints(seasonId,function(ok,data){
+                  _ebMyPointsVal=ok?data:null;
+                  cb&&cb();
+                });
+              });
+            });
+          });
+        });
+      });
+    });
+  });
 }
 
 // Thin wrappers around window.EtieCloud Engine B methods
-function engineBFetchRounds(cb){if(window.EtieCloud&&window.EtieCloud.engineBFetchRounds)window.EtieCloud.engineBFetchRounds(cb);else cb([]);}
+function engineBFetchSeasons(cb){if(window.EtieCloud&&window.EtieCloud.engineBFetchSeasons)window.EtieCloud.engineBFetchSeasons(cb);else cb([]);}
+function engineBFetchWeeks(seasonId,cb){if(window.EtieCloud&&window.EtieCloud.engineBFetchWeeks)window.EtieCloud.engineBFetchWeeks(seasonId,cb);else cb([]);}
 function engineBFetchPlaces(cb){if(window.EtieCloud&&window.EtieCloud.engineBFetchPlaces)window.EtieCloud.engineBFetchPlaces(cb);else cb([]);}
 function engineBFetchLobbyCounts(cb){if(window.EtieCloud&&window.EtieCloud.engineBFetchLobbyCounts)window.EtieCloud.engineBFetchLobbyCounts(cb);else cb([]);}
-function engineBFetchPublicEntries(roundId,cb){if(window.EtieCloud&&window.EtieCloud.engineBFetchPublicEntries)window.EtieCloud.engineBFetchPublicEntries(roundId,cb);else cb([]);}
+function engineBFetchMyLobby(seasonId,cb){if(window.EtieCloud&&window.EtieCloud.engineBFetchMyLobby)window.EtieCloud.engineBFetchMyLobby(seasonId,cb);else cb(false);}
+function engineBFetchPublicEntries(seasonId,weekNumber,cb){if(window.EtieCloud&&window.EtieCloud.engineBFetchPublicEntries)window.EtieCloud.engineBFetchPublicEntries(seasonId,weekNumber,cb);else cb([]);}
+function engineBFetchMyVotes(seasonId,weekNumber,cb){if(window.EtieCloud&&window.EtieCloud.engineBFetchMyVotes)window.EtieCloud.engineBFetchMyVotes(seasonId,weekNumber,cb);else cb([]);}
 function engineBFetchPlaceReveals(seasonId,cb){if(window.EtieCloud&&window.EtieCloud.engineBFetchPlaceReveals)window.EtieCloud.engineBFetchPlaceReveals(seasonId,cb);else cb([]);}
 function engineBFetchStandings(seasonId,cb){if(window.EtieCloud&&window.EtieCloud.engineBFetchStandings)window.EtieCloud.engineBFetchStandings(seasonId,cb);else cb([]);}
-function engineBJoinLobby(roundId,cb){if(window.EtieCloud&&window.EtieCloud.engineBJoinLobby)window.EtieCloud.engineBJoinLobby(roundId,cb);else cb(false);}
-function engineBLeaveLobby(roundId,cb){if(window.EtieCloud&&window.EtieCloud.engineBLeaveLobby)window.EtieCloud.engineBLeaveLobby(roundId,cb);else cb(false);}
-function engineBSubmitEntry(roundId,lat,lng,photoPath,note,category,memoryId,isScoring,cb){if(window.EtieCloud&&window.EtieCloud.engineBSubmitEntry)window.EtieCloud.engineBSubmitEntry(roundId,lat,lng,photoPath,note,category,memoryId,isScoring,cb);else cb(false);}
-function engineBCastVote(roundId,entryId,rating,cb){if(window.EtieCloud&&window.EtieCloud.engineBCastVote)window.EtieCloud.engineBCastVote(roundId,entryId,rating,cb);else cb(false);}
-function engineBFinalizeRound(roundId,force,cb){if(window.EtieCloud&&window.EtieCloud.engineBFinalizeRound)window.EtieCloud.engineBFinalizeRound(roundId,force,cb);else cb(false);}
+function engineBFetchCrowns(seasonId,cb){if(window.EtieCloud&&window.EtieCloud.engineBFetchCrowns)window.EtieCloud.engineBFetchCrowns(seasonId,cb);else cb([]);}
+function engineBFetchMyEntry(seasonId,weekNumber,cb){if(window.EtieCloud&&window.EtieCloud.engineBFetchMyEntry)window.EtieCloud.engineBFetchMyEntry(seasonId,weekNumber,cb);else cb(null);}
+function engineBPhotoUrls(paths,cb){if(window.EtieCloud&&window.EtieCloud.engineBPhotoUrls)window.EtieCloud.engineBPhotoUrls(paths,cb);else cb({});}
+function engineBJoinLobby(seasonId,cb){if(window.EtieCloud&&window.EtieCloud.engineBJoinLobby)window.EtieCloud.engineBJoinLobby(seasonId,cb);else cb(false);}
+function engineBLeaveLobby(seasonId,cb){if(window.EtieCloud&&window.EtieCloud.engineBLeaveLobby)window.EtieCloud.engineBLeaveLobby(seasonId,cb);else cb(false);}
+function engineBSubmitEntry(seasonId,weekNumber,lat,lng,photoPath,note,category,cb){if(window.EtieCloud&&window.EtieCloud.engineBSubmitEntry)window.EtieCloud.engineBSubmitEntry(seasonId,weekNumber,lat,lng,photoPath,note,category,cb);else cb(false,'Cloud not ready.');}
+function engineBCastVote(seasonId,weekNumber,entryId,rating,cb){if(window.EtieCloud&&window.EtieCloud.engineBCastVote)window.EtieCloud.engineBCastVote(seasonId,weekNumber,entryId,rating,cb);else cb(false,'Cloud not ready.');}
 function engineBMyPoints(seasonId,cb){if(window.EtieCloud&&window.EtieCloud.engineBMyPoints)window.EtieCloud.engineBMyPoints(seasonId,cb);else cb(false);}
 function engineBTick(cb){if(window.EtieCloud&&window.EtieCloud.engineBTick)window.EtieCloud.engineBTick(cb);else cb(false);}
 
-function renderEngineBView(){
-  try{
-    var me=myUid();
-    if(!me){document.getElementById('engineBContent').innerHTML='<div class="muted small">Sign in to play.</div>';return;}
-    // Find the active/current round for the season
-    var seasonId=_ebSeasonId;
-    if(!seasonId){
-      // Pick first season from rounds
-      var sids=new Set((_ebRounds||[]).map(function(r){return r.season_id;}));
-      seasonId=sids.size?Array.from(sids)[0]:null;
-      _ebSeasonId=seasonId;
-    }
-    if(!seasonId){document.getElementById('engineBContent').innerHTML='<div class="muted small">No Engine B season found.</div>';return;}
-    var seasonRounds=(_ebRounds||[]).filter(function(r){return r.season_id===seasonId;});
-    if(!seasonRounds.length){document.getElementById('engineBContent').innerHTML='<div class="muted small">No rounds for this season.</div>';return;}
-    // Current round: the first non-revealed round, or the most recent revealed
-    var current=seasonRounds.find(function(r){return r.status!=='revealed'&&r.status!=='void'&&r.status!=='cancelled';})||seasonRounds[0];
-    _ebCurrentRound=current;
-    var lobCount=_ebLobbyCounts[current.id]||0;
-    var myJoined=false;
-    // Check if user joined this round lobby (fetch own lobby row)
-    // We check via the public entries + lobby: if user has an entry, they joined
-    var myEntry=(_ebEntries||[]).find(function(e){return e.user_id===me&&e.round_id===current.id;});
-    _ebMyEntry=myEntry||null;
-
-    var html='';
-    html+='<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">';
-    html+='<div style="flex:1;min-width:0;">';
-    html+='<div style="font-size:11px;text-transform:uppercase;letter-spacing:.18em;color:rgba(255,255,255,.5);font-weight:800;margin-bottom:4px;">Week '+current.week_number+' · '+current.place_id.replace(/-/g,' ').replace(/\b\w/g,function(l){return l.toUpperCase();})+'</div>';
-    html+='<h2 style="font-family:var(--font-logo, Syne),sans-serif;font-size:20px;font-weight:800;letter-spacing:-.03em;margin:0 0 6px;color:#fff;">Engine B Round</h2>';
-    html+='<div style="font-size:13px;color:rgba(255,255,255,.65);line-height:1.5;">Status: <strong style="color:#fff;">'+current.status+'</strong> · Lobby: '+lobCount+' / 4 joined</div>';
-    html+='</div>';
-    html+='<div style="min-width:80px;text-align:right;">';
-    html+='<button onclick="engineBToggleLobby('+JSON.stringify(current.id)+')" class="primary" style="padding:8px 14px;font-size:13px;border-radius:8px;">'+(myJoined?'Leave lobby':'Join lobby')+'</button>';
-    html+='</div></div>';
-
-    // Round status gates
-    if(current.status==='lobby'){
-      html+='<div style="background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.12);border-radius:12px;padding:14px;margin-top:10px;">';
-      html+='<div style="font-size:12px;color:rgba(255,255,255,.8);margin-bottom:8px;">Join the lobby to enter this week\'s territory. Needs 4 joiners to open.</div>';
-      html+='<div style="font-size:11px;color:rgba(255,255,255,.5);">Lobby closes Mon 23:59 HKT · Entries close Sat 23:59 · Voting Sun 00:00–20:59 · Reveal Sun 21:00</div>';
-      html+='</div>';
-    }else if(current.status==='open'){
-      if(myEntry){
-        html+='<div style="background:rgba(34,197,94,.15);border:1px solid rgba(34,197,94,.3);border-radius:12px;padding:14px;margin-top:10px;">';
-        html+='<div style="font-size:12px;color:#86efac;margin-bottom:8px;">✓ You have entered this round</div>';
-        html+='<div style="font-size:11px;color:rgba(255,255,255,.55);">Your submission is locked in. Voting opens when entries close.</div>';
-        html+='</div>';
-      }else{
-        html+='<div style="background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.12);border-radius:12px;padding:14px;margin-top:10px;">';
-        html+='<div style="font-size:12px;color:rgba(255,255,255,.8);margin-bottom:8px;">Submit your experience for this week</div>';
-        html+='<button onclick="openEngineBSubmissionFromScreen('+JSON.stringify(current.id)+')" class="primary" style="width:100%;padding:12px 16px;margin-top:8px;border-radius:10px;cursor:pointer;font-weight:700;">Add experience + photo</button>';
-        html+='</div>';
-      }
-    }else if(current.status==='voting'){
-      renderEngineBVotingSection(current.id, function(votingHtml){
-        document.getElementById('engineBContent').innerHTML=html+votingHtml;
-      });
-      return;
-    }else if(current.status==='revealed'||current.status==='void'||current.status==='cancelled'){
-      renderEngineBRevealSection(current.id, function(revealHtml){
-        document.getElementById('engineBContent').innerHTML=html+revealHtml;
-      });
-      return;
-    }
-    document.getElementById('engineBContent').innerHTML=html;
-  }catch(e){console.error('renderEngineBView',e);document.getElementById('engineBContent').innerHTML='<div class="muted small">Error rendering Engine B view.</div>';}
+function engineBCurrentWeekPick(){
+  var weeks=_ebWeeks||[];
+  return weeks.find(function(w){return w.status==='entries_open';})
+      || weeks.find(function(w){return w.status==='voting';})
+      || weeks.find(function(w){return w.status==='pending';})
+      || weeks[weeks.length-1] || null;
 }
 
-function engineBToggleLobby(roundId){
+function renderEngineBView(){
   try{
-    var me=myUid();if(!me)return;
-    // Check if already joined by looking at our entries (proxy) — we need a proper check
-    // For now, try to join; if it fails with duplicate, leave instead
-    engineBJoinLobby(roundId,function(ok){
-      if(ok){toast('Joined lobby');renderEngineBView();return;}
-      // If join failed (already joined or lobby closed), try leave
-      engineBLeaveLobby(roundId,function(ok2){
-        if(ok2){toast('Left lobby');renderEngineBView();}else{toast('Lobby action failed');}
+    var box=document.getElementById('engineBContent');if(!box)return;
+    var me=myUid();
+    if(!me){box.innerHTML='<div class="muted small">Sign in to play.</div>';return;}
+    var season=_ebSeason;
+    if(!season){box.innerHTML='<div class="muted small">No Engine B season found.</div>';return;}
+    var week=engineBCurrentWeekPick();
+    _ebCurrentWeek=week;
+
+    var html='';
+    html+='<div style="margin-bottom:12px;">';
+    html+='<div style="font-size:11px;text-transform:uppercase;letter-spacing:.18em;color:rgba(255,255,255,.5);font-weight:800;margin-bottom:4px;">'+engineBEsc(season.name||'Season')+' · '+engineBEsc(season.status)+'</div>';
+    html+='<h2 style="font-family:var(--font-logo, Syne),sans-serif;font-size:20px;font-weight:800;letter-spacing:-.03em;margin:0 0 6px;color:#fff;">Engine B — Central Territory</h2>';
+    html+='<div style="font-size:13px;color:rgba(255,255,255,.65);line-height:1.5;">'+engineBFmtDate(season.starts_at)+' → '+engineBFmtDate(season.ends_at)+' HKT · All 7 places open all season</div>';
+    html+='</div>';
+
+    // Season lobby card
+    html+='<div style="background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.12);border-radius:12px;padding:14px;margin-bottom:10px;">';
+    html+='<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;">';
+    html+='<div style="min-width:0;"><div style="font-size:12px;color:#fff;font-weight:800;margin-bottom:4px;">Season lobby</div>';
+    html+='<div style="font-size:12px;color:rgba(255,255,255,.6);">'+_ebLobbyCount+' / '+(season.min_lobby_joins||4)+' joined'+(_ebMyJoined?' · ✓ you’re in':'')+'</div></div>';
+    if(season.status==='lobby'){
+      html+='<button onclick="engineBToggleLobby('+JSON.stringify(season.id)+')" class="primary" style="padding:8px 14px;font-size:13px;border-radius:8px;white-space:nowrap;">'+(_ebMyJoined?'Leave lobby':'Join lobby')+'</button>';
+    }
+    html+='</div>';
+    if(season.status==='lobby')html+='<div style="font-size:11px;color:rgba(255,255,255,.5);margin-top:8px;">Everyone starts together. The season only runs if at least '+(season.min_lobby_joins||4)+' people join before it starts.</div>';
+    if(season.status==='cancelled')html+='<div style="font-size:12px;color:#fbbf24;margin-top:8px;">Season cancelled — fewer than '+(season.min_lobby_joins||4)+' joined the lobby.</div>';
+    if(season.status==='completed')html+='<div style="font-size:12px;color:#86efac;margin-top:8px;">Season complete. Final crowns awarded below.</div>';
+    html+='</div>';
+
+    // Weekly strip
+    if(_ebWeeks.length){
+      html+='<div style="display:flex;gap:6px;margin-bottom:10px;">';
+      _ebWeeks.forEach(function(w){
+        var active=week&&w.week_number===week.week_number;
+        html+='<div style="flex:1;text-align:center;padding:8px 4px;border-radius:10px;border:1px solid '+(active?'rgba(251,191,36,.6)':'rgba(255,255,255,.12)')+';background:'+(active?'rgba(251,191,36,.12)':'rgba(255,255,255,.04)')+';"><div style="font-size:12px;font-weight:800;color:#fff;">W'+w.week_number+'</div><div style="font-size:10px;color:rgba(255,255,255,.55);">'+engineBEsc(w.status)+'</div></div>';
       });
-    });
+      html+='</div>';
+    }
+
+    if(!week){box.innerHTML=html+'<div class="muted small">No weeks scheduled.</div>';return;}
+
+    if(season.status==='cancelled'){box.innerHTML=html;return;}
+
+    if(week.status==='entries_open'){
+      engineBFetchMyEntry(season.id,week.week_number,function(myEntry){
+        var h=html;
+        h+='<div style="background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.12);border-radius:12px;padding:14px;">';
+        h+='<div style="font-size:12px;color:#fff;font-weight:800;margin-bottom:6px;">Week '+week.week_number+' — entries open</div>';
+        h+='<div style="font-size:11px;color:rgba(255,255,255,.55);margin-bottom:10px;">Closes '+engineBFmtDate(week.entries_close_at)+' HKT · 1 entry per person this week · anywhere in the 7 Central places</div>';
+        if(!_ebMyJoined){
+          h+='<div style="font-size:12px;color:#fbbf24;">You didn’t join the season lobby, so you can’t enter this season.</div>';
+        }else if(myEntry){
+          h+='<div style="font-size:12px;color:#86efac;">✓ You’ve entered Week '+week.week_number+'. Voting opens when entries close.</div>';
+        }else{
+          h+='<button onclick="openEngineBSubmissionFromScreen('+JSON.stringify(season.id)+','+week.week_number+')" class="primary" style="width:100%;padding:12px 16px;border-radius:10px;cursor:pointer;font-weight:700;">Add experience + photo</button>';
+        }
+        h+='</div>';
+        box.innerHTML=h;
+      });
+      return;
+    }
+
+    if(week.status==='voting'){
+      renderEngineBVotingSection(season.id,week.week_number,function(votingHtml){
+        box.innerHTML=html+votingHtml;
+      });
+      return;
+    }
+
+    if(week.status==='revealed'){
+      renderEngineBRevealSection(season.id,week.week_number,function(revealHtml){
+        box.innerHTML=html+revealHtml;
+      });
+      return;
+    }
+
+    // pending
+    html+='<div style="background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.12);border-radius:12px;padding:14px;">';
+    html+='<div style="font-size:12px;color:#fff;font-weight:800;margin-bottom:6px;">Week '+week.week_number+' starts soon</div>';
+    html+='<div style="font-size:12px;color:rgba(255,255,255,.6);line-height:1.6;">Entries open '+engineBFmtDate(week.entries_open_at)+' HKT.<br>Entries close '+engineBFmtDate(week.entries_close_at)+' HKT · Voting until '+engineBFmtDate(week.voting_closes_at)+' HKT · Reveal right after.</div>';
+    html+='</div>';
+    box.innerHTML=html;
+  }catch(e){console.error('renderEngineBView',e);var b=document.getElementById('engineBContent');if(b)b.innerHTML='<div class="muted small">Error rendering Engine B view.</div>';}
+}
+
+function engineBToggleLobby(seasonId){
+  try{
+    if(_ebMyJoined){
+      engineBLeaveLobby(seasonId,function(ok){
+        if(ok){toast('Left season lobby');renderEngineBScreen();}
+        else{toast('Could not leave lobby.');}
+      });
+    }else{
+      engineBJoinLobby(seasonId,function(ok){
+        if(ok){toast('Joined season lobby');renderEngineBScreen();}
+        else{toast('Could not join lobby — it may have closed.');}
+      });
+    }
   }catch(e){toast('Lobby action failed');}
 }
 
-function openEngineBSubmissionFromScreen(roundId){
+function engineBSetSubmitLoc(lat,lng,label){
+  _ebSubmitLat=lat;_ebSubmitLng=lng;
+  var el=document.getElementById('ebLocText');
+  if(el)el.textContent=(label||'Location')+': '+Number(lat).toFixed(5)+', '+Number(lng).toFixed(5);
+}
+function engineBUseMapCentre(){
+  try{
+    if(!_map){toast('Map not ready yet.');return;}
+    var c=_map.getCenter();
+    engineBSetSubmitLoc(c.lat,c.lng,'Map centre');
+  }catch(e){toast('Could not read map centre.');}
+}
+function engineBUseMyLocation(){
+  try{
+    if(!navigator.geolocation){toast('Location unavailable on this device.');return;}
+    var el=document.getElementById('ebLocText');if(el)el.textContent='Finding your location…';
+    navigator.geolocation.getCurrentPosition(function(pos){
+      engineBSetSubmitLoc(pos.coords.latitude,pos.coords.longitude,'Your location');
+    },function(){toast('Could not get your location. Try map centre.');},{timeout:9000});
+  }catch(e){toast('Could not get your location.');}
+}
+
+function openEngineBSubmissionFromScreen(seasonId,weekNumber){
   try{
     if(!window.EtieCloud||!window.EtieCloud.engineBUploadPhoto){toast('Cloud not ready.');return;}
-    var me=myUid();if(!me){toast('Sign in first.');return;}
+    if(!myUid()){toast('Sign in first.');return;}
     var old=document.getElementById('engineBSubmissionModal');if(old)old.remove();
     var m=document.createElement('div');
     m.id='engineBSubmissionModal';
@@ -6206,129 +6295,152 @@ function openEngineBSubmissionFromScreen(roundId){
     m.innerHTML=''
     +'<div style="width:min(420px,92vw);max-height:92vh;overflow-y:auto;background:#14101c;border:1px solid rgba(255,255,255,.12);border-radius:20px;color:#fff;padding:24px;position:relative;">'
     +'<button onclick="closeEngineBSubmissionModal()" style="position:absolute;top:12px;right:12px;padding:6px 10px;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.16);border-radius:8px;color:rgba(255,255,255,.7);cursor:pointer;font-size:14px;" aria-label="Close">✕</button>'
-    +'<div style="font-size:11px;text-transform:uppercase;letter-spacing:.18em;color:rgba(255,255,255,.5);font-weight:800;margin-bottom:10px;">Submit experience</div>'
+    +'<div style="font-size:11px;text-transform:uppercase;letter-spacing:.18em;color:rgba(255,255,255,.5);font-weight:800;margin-bottom:10px;">Week '+weekNumber+' entry</div>'
     +'<div style="margin-bottom:12px;"><label style="display:block;font-size:12px;color:rgba(255,255,255,.7);margin-bottom:6px;">Photo (required)</label><input type="file" id="ebPhotoFile" accept="image/*" style="width:100%;padding:10px;background:rgba(255,255,255,.05);border:1px dashed rgba(255,255,255,.2);border-radius:8px;color:#fff;"></div>'
-    +'<div style="margin-bottom:12px;"><label style="display:block;font-size:12px;color:rgba(255,255,255,.7);margin-bottom:6px;">Note (max 140 chars)</label><textarea id="ebNote" rows="2" style="width:100%;padding:10px;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.12);border-radius:8px;color:#fff;" placeholder="What happened here?"></textarea></div>'
+    +'<div style="margin-bottom:12px;"><label style="display:block;font-size:12px;color:rgba(255,255,255,.7);margin-bottom:6px;">Note (max 140 chars)</label><textarea id="ebNote" rows="2" maxlength="140" style="width:100%;padding:10px;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.12);border-radius:8px;color:#fff;" placeholder="What happened here?"></textarea></div>'
     +'<div style="margin-bottom:12px;"><label style="display:block;font-size:12px;color:rgba(255,255,255,.7);margin-bottom:6px;">Category</label><select id="ebCategory" style="width:100%;padding:10px;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.12);border-radius:8px;color:#fff;">'
-    +'<option value="food_drink">Food & Drink</option><option value="social">Social</option><option value="culture_exhibitions">Culture & Exhibitions</option><option value="architecture_design">Architecture & Design</option><option value="events_performances">Events & Performances</option><option value="local_discoveries">Local Discoveries</option><option value="personal_experiences">Personal Experiences</option></select></div>'
+    +'<option value="food_drink">Food &amp; Drink</option><option value="social">Social</option><option value="culture_exhibitions">Culture &amp; Exhibitions</option><option value="architecture_design">Architecture &amp; Design</option><option value="events_performances">Events &amp; Performances</option><option value="local_discoveries">Local Discoveries</option><option value="personal_experiences">Personal Experiences</option></select></div>'
+    +'<div style="margin-bottom:12px;"><label style="display:block;font-size:12px;color:rgba(255,255,255,.7);margin-bottom:6px;">Where are you? (server checks you’re inside a Central place)</label>'
+    +'<div id="ebLocText" style="font-size:12px;color:rgba(255,255,255,.6);margin-bottom:8px;">No location chosen yet.</div>'
+    +'<div style="display:flex;gap:8px;"><button type="button" class="secondary" onclick="engineBUseMyLocation()" style="flex:1;">📍 My location</button><button type="button" class="secondary" onclick="engineBUseMapCentre()" style="flex:1;">🗺️ Map centre</button></div></div>'
     +'<div id="ebUploadStatus" style="font-size:11px;color:rgba(255,255,255,.5);margin-bottom:12px;"></div>'
-    +'<button id="ebSubmitBtn" onclick="engineBDoSubmit('+JSON.stringify(roundId)+')" class="primary" style="width:100%;padding:12px 16px;background:#22c55e;color:#000;border:0;border-radius:10px;cursor:pointer;font-weight:700;font-size:14px;">Submit entry</button>'
+    +'<button id="ebSubmitBtn" onclick="engineBDoSubmit('+JSON.stringify(seasonId)+','+weekNumber+')" class="primary" style="width:100%;padding:12px 16px;background:#22c55e;color:#000;border:0;border-radius:10px;cursor:pointer;font-weight:700;font-size:14px;">Submit entry</button>'
     +'</div>';
     document.body.appendChild(m);
+    _ebSubmitLat=null;_ebSubmitLng=null;
+    try{if(_map){var c=_map.getCenter();engineBSetSubmitLoc(c.lat,c.lng,'Map centre');}}catch(e){}
   }catch(e){toast('Submission modal failed');}
 }
 function closeEngineBSubmissionModal(){try{var m=document.getElementById('engineBSubmissionModal');if(m)m.remove();}catch(e){}}
-function engineBDoSubmit(roundId){
+function engineBDoSubmit(seasonId,weekNumber){
   try{
     if(_ebUploading)return;
+    var statusEl=document.getElementById('ebUploadStatus');
     var fileInput=document.getElementById('ebPhotoFile');
-    if(!fileInput||!fileInput.files||!fileInput.files[0]){document.getElementById('ebUploadStatus').textContent='Please select a photo.';return;}
+    if(!fileInput||!fileInput.files||!fileInput.files[0]){statusEl.textContent='Please select a photo.';return;}
+    if(_ebSubmitLat==null||_ebSubmitLng==null){statusEl.textContent='Please choose your location (my location or map centre).';return;}
     var file=fileInput.files[0];
     var note=document.getElementById('ebNote').value;
     var category=document.getElementById('ebCategory').value;
-    var me=myUid();
+    var lat=_ebSubmitLat,lng=_ebSubmitLng;
     _ebUploading=true;
     document.getElementById('ebSubmitBtn').disabled=true;
-    document.getElementById('ebUploadStatus').textContent='Uploading photo…';
-    window.EtieCloud.engineBUploadPhoto(file).then(function(signedUrl){
-      document.getElementById('ebUploadStatus').textContent='Submitting entry…';
-      engineBSubmitEntry(roundId, 0, 0, signedUrl, note, category, null, true, function(ok, data){
+    statusEl.textContent='Uploading photo…';
+    window.EtieCloud.engineBUploadPhoto(file).then(function(photoPath){
+      statusEl.textContent='Submitting entry…';
+      engineBSubmitEntry(seasonId,weekNumber,lat,lng,photoPath,note,category,function(ok,data){
         _ebUploading=false;
         document.getElementById('ebSubmitBtn').disabled=false;
-        if(ok){toast('Entry submitted!');closeEngineBSubmissionModal();renderEngineBView();}
-        else{document.getElementById('ebUploadStatus').textContent='Submit failed: '+(data||'unknown');}
+        if(ok){toast('Entry submitted!');closeEngineBSubmissionModal();renderEngineBScreen();}
+        else{statusEl.textContent='Submit failed: '+(data||'unknown error');}
       });
     }).catch(function(err){
-      document.getElementById('ebUploadStatus').textContent='Upload failed: '+err;
+      statusEl.textContent='Upload failed: '+err;
       _ebUploading=false;
       document.getElementById('ebSubmitBtn').disabled=false;
     });
-  }catch(e){toast('Submit failed');_ebUploading=false;document.getElementById('ebSubmitBtn').disabled=false;}
+  }catch(e){toast('Submit failed');_ebUploading=false;try{document.getElementById('ebSubmitBtn').disabled=false;}catch(_){}}
 }
 
-function renderEngineBVotingSection(roundId,cb){
+function renderEngineBVotingSection(seasonId,weekNumber,cb){
   try{
-    engineBFetchPublicEntries(roundId,function(entries){
-      _ebEntries=entries||[];
-      var me=myUid();
-      var html='';
-      html+='<div style="background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.12);border-radius:12px;padding:14px;margin-top:10px;">';
-      html+='<div style="font-size:12px;color:rgba(255,255,255,.8);font-weight:800;margin-bottom:10px;">Voting — rate each experience 1–5</div>';
-      html+='<div style="font-size:11px;color:rgba(255,255,255,.5);margin-bottom:10px;">Anonymous entries. Your votes stay hidden until reveal.</div>';
-      if(!entries||!entries.length){
-        html+='<div style="font-size:12px;color:rgba(255,255,255,.5);">No entries to vote on yet.</div>';
-      }else{
-        entries.forEach(function(e){
-          var letter=e.letter||'?';
-          var color=('#'+Math.floor(Math.random()*0xffffff)).toString(16);
-          while(color.length<6)color='0'+color;
-          html+='<div style="background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.08);border-radius:10px;padding:12px;margin-bottom:8px;">';
-          html+='<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">';
-          html+='<span style="display:inline-block;width:24px;height:24px;border-radius:50%;background:#'+color+';color:#000;font-weight:800;font-size:13px;text-align:center;line-height:24px;">'+letter+'</span>';
-          html+='<span style="font-size:11px;color:rgba(255,255,255,.55);">'+(e.category||'')+'</span>';
-          html+='</div>';
-          html+='<div style="font-size:13px;color:#fff;margin-bottom:8px;">'+e.note+'</div>';
-          html+='<div style="display:flex;gap:4px;">';
-          for(var r=1;r<=5;r++){
-            html+='<button onclick="engineBCastVoteNow('+JSON.stringify(roundId)+','+JSON.stringify(e.id)+','+r+')" style="flex:1;padding:6px 4px;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.12);border-radius:6px;color:#fff;font-size:11px;cursor:pointer;">★ '+r+'</button>';
+    engineBFetchPublicEntries(seasonId,weekNumber,function(entries){
+      entries=entries||[];
+      engineBFetchMyVotes(seasonId,weekNumber,function(myVotes){
+        var rated={};
+        (myVotes||[]).forEach(function(v){rated[v.entry_id]=v.rating;});
+        var paths=entries.map(function(e){return e.photo_path;}).filter(Boolean);
+        engineBPhotoUrls(paths,function(urlByPath){
+          urlByPath=urlByPath||{};
+          var html='';
+          html+='<div style="background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.12);border-radius:12px;padding:14px;">';
+          html+='<div style="font-size:12px;color:rgba(255,255,255,.8);font-weight:800;margin-bottom:10px;">Week '+weekNumber+' voting — rate each experience 1–5</div>';
+          html+='<div style="font-size:11px;color:rgba(255,255,255,.5);margin-bottom:10px;">Anonymous entries (letters only). No names, places or rarities shown. Your votes stay hidden until reveal.</div>';
+          if(!entries.length){
+            html+='<div style="font-size:12px;color:rgba(255,255,255,.5);">No entries to vote on yet.</div>';
+          }else{
+            entries.forEach(function(e){
+              var letter=e.letter||'?';
+              var mine=rated[e.id];
+              html+='<div style="background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.08);border-radius:10px;padding:12px;margin-bottom:8px;">';
+              html+='<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">';
+              html+='<span style="display:inline-block;min-width:24px;height:24px;padding:0 6px;border-radius:12px;background:#fbbf24;color:#000;font-weight:800;font-size:13px;text-align:center;line-height:24px;">'+engineBEsc(letter)+'</span>';
+              if(mine)html+='<span style="font-size:11px;color:#86efac;">Rated ★ '+mine+'</span>';
+              html+='</div>';
+              if(e.photo_path&&urlByPath[e.photo_path])html+='<img src="'+engineBEsc(urlByPath[e.photo_path])+'" alt="Entry '+engineBEsc(letter)+'" style="width:100%;max-height:200px;object-fit:cover;border-radius:8px;margin-bottom:8px;">';
+              html+='<div style="font-size:13px;color:#fff;margin-bottom:8px;">'+engineBEsc(e.note)+'</div>';
+              html+='<div style="display:flex;gap:4px;">';
+              for(var r=1;r<=5;r++){
+                var pressed=(mine===r);
+                html+='<button '+(mine?'disabled':'')+' onclick="engineBCastVoteNow('+JSON.stringify(seasonId)+','+weekNumber+','+JSON.stringify(e.id)+','+r+')" style="flex:1;padding:6px 4px;background:'+(pressed?'rgba(251,191,36,.35)':'rgba(255,255,255,.06)')+';border:1px solid rgba(255,255,255,.12);border-radius:6px;color:#fff;font-size:11px;cursor:'+(mine?'default':'pointer')+';">★ '+r+'</button>';
+              }
+              html+='</div></div>';
+            });
           }
-          html+='</div></div>';
+          html+='</div>';
+          if(cb)cb(html);
         });
-      }
-      html+='</div>';
-      if(cb)cb(html);
+      });
     });
   }catch(e){if(cb)cb('<div class="muted small">Error loading voting.</div>');}
 }
 
-function engineBCastVoteNow(roundId,entryId,rating){
+function engineBCastVoteNow(seasonId,weekNumber,entryId,rating){
   try{
     if(!window.EtieCloud||!window.EtieCloud.engineBCastVote){toast('Cloud not ready.');return;}
-    engineBCastVote(roundId,entryId,rating,function(ok){
-      if(ok){toast('Vote recorded');renderEngineBView();}
-      else{toast('Vote failed');}
+    engineBCastVote(seasonId,weekNumber,entryId,rating,function(ok,data){
+      if(ok){toast('Vote recorded — thanks!');renderEngineBScreen();}
+      else{toast('Vote failed: '+(data||'unknown error'));}
     });
   }catch(e){toast('Vote failed');}
 }
 
-function renderEngineBRevealSection(roundId,cb){
+function renderEngineBRevealSection(seasonId,weekNumber,cb){
   try{
-    engineBFetchPlaceReveals(_ebSeasonId,function(reveals){
-      var reveal=(reveals||[]).find(function(r){return r.round_id===roundId;})||{};
+    engineBFetchPlaceReveals(seasonId,function(reveals){
+      var weekReveals=(reveals||[]).filter(function(r){return r.week_number===weekNumber;});
       var html='';
-      html+='<div style="background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.12);border-radius:12px;padding:14px;margin-top:10px;">';
-      html+='<div style="font-size:12px;color:rgba(255,255,255,.8);font-weight:800;margin-bottom:8px;">Week '+(_ebCurrentRound?(_ebCurrentRound.week_number||'?'):'?')+' Result</div>';
-      if(reveal.round_status==='void'){
-        html+='<div style="color:rgba(255,209,102,.9);">Round voided — fewer than 4 entries. Memories stay, no points awarded.</div>';
-      }else if(reveal.round_status==='cancelled'){
-        html+='<div style="color:rgba(255,209,102,.9);">Round cancelled — fewer than 4 lobby joiners.</div>';
+      html+='<div style="background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.12);border-radius:12px;padding:14px;">';
+      html+='<div style="font-size:12px;color:rgba(255,255,255,.8);font-weight:800;margin-bottom:8px;">Week '+weekNumber+' reveal</div>';
+      if(!weekReveals.length){
+        html+='<div style="font-size:12px;color:rgba(255,255,255,.55);">Reveal not published yet.</div>';
       }else{
-        html+='<div style="color:rgba(255,255,255,.9);margin-bottom:8px;">'+(reveal.entry_count||0)+' entries · '+(reveal.vote_count||0)+' votes · '+(reveal.voter_count||0)+' voters</div>';
-        html+='<div style="color:rgba(167,139,250,.9);font-weight:700;">Winner score: '+(reveal.winner_score||'—')+' · '+(reveal.place_state||'—')+'</div>';
-        var winners=reveal.weekly_winners||[];
-        if(winners.length){
-          html+='<div style="font-size:11px;text-transform:uppercase;letter-spacing:.15em;color:rgba(255,255,255,.45);font-weight:800;margin-top:10px;margin-bottom:6px;">Weekly winner(s)</div>';
+        weekReveals.slice().sort(function(a,b){return String(a.place_id).localeCompare(String(b.place_id));}).forEach(function(r){
+          html+='<div style="padding:10px 0;border-bottom:1px solid rgba(255,255,255,.07);">';
+          html+='<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;"><strong style="font-size:13px;color:#fff;">'+engineBEsc(engineBPlaceName(r.place_id))+'</strong><span style="font-size:11px;color:rgba(255,255,255,.5);">'+(r.entry_count||0)+' entries · '+(r.vote_count||0)+' votes</span></div>';
+          var winners=(r.weekly_winners&&r.weekly_winners.length)?r.weekly_winners:[];
           winners.forEach(function(w){
-            html+='<div style="display:flex;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid rgba(255,255,255,.06);">';
-            html+='<div style="width:24px;height:24px;border-radius:50%;background:'+(w.colour||'#6c757d')+';display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:700;color:#000;">'+(w.colour||'#6c757d').charAt(1)+'</div>';
-            html+='<div style="flex:1;min-width:0;">';
-            html+='<div style="font-size:13px;color:#fff;font-weight:600;">'+(w.name||'A local')+'</div>';
-            html+='<div style="font-size:11px;color:rgba(255,255,255,.55);">Score: '+(w.score||'—')+'</div>';
-            html+='</div></div>';
+            html+='<div style="display:flex;align-items:center;gap:8px;padding:3px 0;">';
+            html+='<div style="width:22px;height:22px;border-radius:50%;background:'+engineBEsc(w.colour||'#6c757d')+';display:flex;align-items:center;justify-content:center;font-size:10px;font-weight:700;color:#000;">'+engineBEsc(String(w.colour||'#6c757d').charAt(1))+'</div>';
+            html+='<div style="flex:1;min-width:0;font-size:12px;color:#fff;">'+engineBEsc(w.name||'A local')+(r.place_crown_user_id===w.user_id?' 👑':'')+'</div>';
+            html+='<div style="font-size:12px;color:rgba(255,255,255,.7);">'+engineBEsc(w.score)+' pts</div>';
+            html+='</div>';
           });
-        }
+          html+='</div>';
+        });
       }
-      // Season standings
+      // Crowns
+      if(_ebCrowns&&_ebCrowns.length){
+        html+='<div style="margin-top:12px;padding-top:12px;border-top:1px solid rgba(255,255,255,.08);">';
+        html+='<div style="font-size:11px;text-transform:uppercase;letter-spacing:.15em;color:rgba(255,255,255,.45);font-weight:800;margin-bottom:6px;">Crowns</div>';
+        _ebCrowns.forEach(function(c){
+          var label=c.crown_type==='keeper_of_central'?'👑 Keeper of Central':('👑 '+engineBPlaceName(c.place_id));
+          html+='<div style="display:flex;justify-content:space-between;font-size:12px;color:#fff;padding:3px 0;"><span>'+engineBEsc(label)+'</span><strong>'+engineBEsc(c.score)+' pts</strong></div>';
+        });
+        html+='</div>';
+      }
+      // Standings + my points
       html+='<div style="margin-top:12px;padding-top:12px;border-top:1px solid rgba(255,255,255,.08);">';
-      html+='<div style="font-size:11px;text-transform:uppercase;letter-spacing:.15em;color:rgba(255,255,255,.45);font-weight:800;margin-bottom:6px;">Season standings ('+(_ebSeasonId||'?')+')</div>';
-      var standings=(_ebStandings||[]).filter(function(s){return s.season_id===_ebSeasonId;}).slice(0,5);
+      html+='<div style="font-size:11px;text-transform:uppercase;letter-spacing:.15em;color:rgba(255,255,255,.45);font-weight:800;margin-bottom:6px;">Season standings</div>';
+      var standings=(_ebStandings||[]).slice(0,10);
       if(!standings.length){html+='<div style="font-size:12px;color:rgba(255,255,255,.5);">No standings yet.</div>';}
       standings.forEach(function(s,i){
         html+='<div style="display:flex;justify-content:space-between;align-items:center;padding:4px 0;font-size:12px;color:#fff;">';
-        html+='<span>#'+(i+1)+' · '+(s.is_holder?'👑 ':'')+(s.user_id===myUid()?'You':(s.user_id.slice(0,8)+'...'))+'</span>';
+        html+='<span>#'+(i+1)+' · '+(s.user_id===myUid()?'You':engineBEsc(String(s.user_id||'').slice(0,8)+'…'))+'</span>';
         html+='<strong>'+parseFloat(s.total_points||0).toFixed(2)+' pts</strong>';
         html+='</div>';
       });
+      if(_ebMyPointsVal)html+='<div style="font-size:12px;color:#86efac;margin-top:8px;">Your private season total: <strong>'+parseFloat(_ebMyPointsVal.total_points||0).toFixed(2)+' pts</strong> (only you can see this)</div>';
       html+='</div></div>';
       if(cb)cb(html);
     });

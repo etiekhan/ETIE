@@ -2287,42 +2287,50 @@ function fetchChallengeReports(cb){
       }).catch(function(){if(cb)cb(false);});
     }catch(e){if(cb)cb(false);}
   }
-  function engineBJoinLobby(roundId,cb){
+  function engineBJoinLobby(seasonId,cb){
     try{
       if(!client||!session||typeof cb!=='function'){if(cb)cb(false);return;}
-      client.from('engine_b_round_lobbies').insert({round_id:roundId,user_id:session.user.id}).then(function(r){
+      client.from('engine_b_season_lobby').insert({season_id:seasonId,user_id:session.user.id}).then(function(r){
         try{if(cb)cb(!r||!r.error);}catch(e){if(cb)cb(false);}
       }).catch(function(){if(cb)cb(false);});
     }catch(e){if(cb)cb(false);}
   }
-  function engineBLeaveLobby(roundId,cb){
+  function engineBLeaveLobby(seasonId,cb){
     try{
       if(!client||!session||typeof cb!=='function'){if(cb)cb(false);return;}
-      client.from('engine_b_round_lobbies').delete().eq('round_id',roundId).eq('user_id',session.user.id).then(function(r){
+      client.from('engine_b_season_lobby').delete().eq('season_id',seasonId).eq('user_id',session.user.id).then(function(r){
         try{if(cb)cb(!r||!r.error);}catch(e){if(cb)cb(false);}
       }).catch(function(){if(cb)cb(false);});
     }catch(e){if(cb)cb(false);}
   }
-  function engineBSubmitEntry(roundId,lat,lng,photoPath,note,category,memoryId,isScoring,cb){
+  function engineBFetchMyLobby(seasonId,cb){
     try{
       if(!client||!session||typeof cb!=='function'){if(cb)cb(false);return;}
-      client.rpc('engine_b_submit_entry',{p_round_id:roundId,p_lat:lat,p_lng:lng,p_photo_path:photoPath,p_note:note||'',p_category:category||'food_drink',p_memory_id:memoryId||null,p_is_scoring:isScoring!==false}).then(function(r){
-        try{if(cb)cb(!r||!r.error,r&&r.data);}catch(e){if(cb)cb(false);}
-      }).catch(function(){if(cb)cb(false);});
-    }catch(e){if(cb)cb(false);}
+      client.from('engine_b_season_lobby').select('season_id').eq('season_id',seasonId).eq('user_id',session.user.id).maybeSingle().then(function(r){
+        try{cb(!!(r&&!r.error&&r.data));}catch(e){cb(false);}
+      }).catch(function(){cb(false);});
+    }catch(e){try{cb(false);}catch(_){}}
   }
-  function engineBCastVote(roundId,entryId,rating,cb){
+  function engineBSubmitEntry(seasonId,weekNumber,lat,lng,photoPath,note,category,cb){
     try{
-      if(!client||!session||typeof cb!=='function'){if(cb)cb(false);return;}
-      client.rpc('engine_b_cast_vote',{p_round_id:roundId,p_entry_id:entryId,p_rating:rating}).then(function(r){
-        try{if(cb)cb(!r||!r.error,r&&r.data);}catch(e){if(cb)cb(false);}
-      }).catch(function(){if(cb)cb(false);});
-    }catch(e){if(cb)cb(false);}
+      if(!client||!session||typeof cb!=='function'){if(cb)cb(false,'Cloud not ready.');return;}
+      client.rpc('engine_b_submit_entry',{p_season_id:seasonId,p_week_number:weekNumber,p_lat:lat,p_lng:lng,p_photo_path:photoPath,p_note:note||'',p_category:category||'food_drink',p_memory_id:null}).then(function(r){
+        try{if(cb)cb(!r||!r.error,(!r||!r.error)?(r&&r.data):((r.error&&r.error.message)||'Submit failed'));}catch(e){if(cb)cb(false,'Submit failed');}
+      }).catch(function(){if(cb)cb(false,'Submit failed');});
+    }catch(e){if(cb)cb(false,'Submit failed');}
   }
-  function engineBFinalizeRound(roundId,force,cb){
+  function engineBCastVote(seasonId,weekNumber,entryId,rating,cb){
+    try{
+      if(!client||!session||typeof cb!=='function'){if(cb)cb(false,'Cloud not ready.');return;}
+      client.rpc('engine_b_cast_vote',{p_season_id:seasonId,p_week_number:weekNumber,p_entry_id:entryId,p_rating:rating}).then(function(r){
+        try{if(cb)cb(!r||!r.error,(!r||!r.error)?(r&&r.data):((r.error&&r.error.message)||'Vote failed'));}catch(e){if(cb)cb(false,'Vote failed');}
+      }).catch(function(){if(cb)cb(false,'Vote failed');});
+    }catch(e){if(cb)cb(false,'Vote failed');}
+  }
+  function engineBFinalizeWeek(seasonId,weekNumber,force,cb){
     try{
       if(!client||!session||typeof cb!=='function'){if(cb)cb(false);return;}
-      client.rpc('engine_b_finalize_round',{p_round_id:roundId,p_force:force===true}).then(function(r){
+      client.rpc('engine_b_finalize_week',{p_season_id:seasonId,p_week_number:weekNumber,p_force:force===true}).then(function(r){
         try{if(cb)cb(!r||!r.error,r&&r.data);}catch(e){if(cb)cb(false);}
       }).catch(function(){if(cb)cb(false);});
     }catch(e){if(cb)cb(false);}
@@ -2335,10 +2343,18 @@ function fetchChallengeReports(cb){
       }).catch(function(){if(cb)cb(false);});
     }catch(e){if(cb)cb(false);}
   }
-  function engineBFetchRounds(cb){
+  function engineBFetchSeasons(cb){
     try{
       if(!client||!session||typeof cb!=='function'){if(cb)cb([]);return;}
-      client.from('engine_b_rounds').select('*').order('week_number',{ascending:true}).then(function(r){
+      client.from('engine_b_seasons').select('*').order('starts_at',{ascending:false}).then(function(r){
+        try{cb(r&&!r.error?(r.data||[]):[]);}catch(e){cb([]);}
+      }).catch(function(){cb([]);});
+    }catch(e){try{cb([]);}catch(_){}}
+  }
+  function engineBFetchWeeks(seasonId,cb){
+    try{
+      if(!client||!session||typeof cb!=='function'){if(cb)cb([]);return;}
+      client.from('engine_b_weeks').select('*').eq('season_id',seasonId).order('week_number',{ascending:true}).then(function(r){
         try{cb(r&&!r.error?(r.data||[]):[]);}catch(e){cb([]);}
       }).catch(function(){cb([]);});
     }catch(e){try{cb([]);}catch(_){}}
@@ -2346,15 +2362,39 @@ function fetchChallengeReports(cb){
   function engineBFetchLobbyCounts(cb){
     try{
       if(!client||!session||typeof cb!=='function'){if(cb)cb([]);return;}
-      client.from('engine_b_round_lobby_counts').select('*').then(function(r){
+      client.from('engine_b_season_lobby_counts').select('*').then(function(r){
         try{cb(r&&!r.error?(r.data||[]):[]);}catch(e){cb([]);}
       }).catch(function(){cb([]);});
     }catch(e){try{cb([]);}catch(_){}}
   }
-  function engineBFetchPublicEntries(roundId,cb){
+  function engineBFetchPublicEntries(seasonId,weekNumber,cb){
     try{
       if(!client||!session||typeof cb!=='function'){if(cb)cb([]);return;}
-      client.from('engine_b_entries_public').select('*').eq('round_id',roundId).order('created_at',{ascending:true}).then(function(r){
+      client.from('engine_b_entries_public').select('*').eq('season_id',seasonId).eq('week_number',weekNumber).order('created_at',{ascending:true}).then(function(r){
+        try{cb(r&&!r.error?(r.data||[]):[]);}catch(e){cb([]);}
+      }).catch(function(){cb([]);});
+    }catch(e){try{cb([]);}catch(_){}}
+  }
+  function engineBFetchMyVotes(seasonId,weekNumber,cb){
+    try{
+      if(!client||!session||typeof cb!=='function'){if(cb)cb([]);return;}
+      client.from('engine_b_votes').select('entry_id,rating').eq('season_id',seasonId).eq('week_number',weekNumber).eq('voter_id',session.user.id).then(function(r){
+        try{cb(r&&!r.error?(r.data||[]):[]);}catch(e){cb([]);}
+      }).catch(function(){cb([]);});
+    }catch(e){try{cb([]);}catch(_){}}
+  }
+  function engineBFetchMyEntry(seasonId,weekNumber,cb){
+    try{
+      if(!client||!session||typeof cb!=='function'){if(cb)cb(null);return;}
+      client.from('engine_b_entries').select('*').eq('season_id',seasonId).eq('week_number',weekNumber).eq('user_id',session.user.id).maybeSingle().then(function(r){
+        try{cb((r&&!r.error&&r.data)||null);}catch(e){cb(null);}
+      }).catch(function(){cb(null);});
+    }catch(e){try{cb(null);}catch(_){}}
+  }
+  function engineBFetchCrowns(seasonId,cb){
+    try{
+      if(!client||!session||typeof cb!=='function'){if(cb)cb([]);return;}
+      client.from('engine_b_season_crowns').select('*').eq('season_id',seasonId).then(function(r){
         try{cb(r&&!r.error?(r.data||[]):[]);}catch(e){cb([]);}
       }).catch(function(){cb([]);});
     }catch(e){try{cb([]);}catch(_){}}
@@ -2406,10 +2446,10 @@ function fetchChallengeReports(cb){
             var path=session.user.id+'/eb_'+Date.now()+'.'+ext;
             client.storage.from('engine-b-photos').upload(path,blob,{cacheControl:'3600',upsert:false,contentType:'image/jpeg'}).then(function(up){
               if(up.error){reject(up.error.message);return;}
-              client.storage.from('engine-b-photos').createSignedUrl(path,60*60*24*30).then(function(su){
-                if(su.error){reject(su.error.message);return;}
-                resolve(su.data.signedUrl);
-              });
+              // Resolve with the storage PATH, not a signed URL:
+              // engine_b_submit_entry requires photo_path to start with
+              // "<user_id>/". Signed URLs are minted at display time.
+              resolve(path);
             }).catch(reject);
           },'image/jpeg',QUALITY);
         }catch(e){URL.revokeObjectURL(url);reject(e.message||'Compression failed');}
@@ -2417,6 +2457,24 @@ function fetchChallengeReports(cb){
       img.onerror=function(){URL.revokeObjectURL(url);reject('Invalid image');};
       img.src=url;
     });
+  }
+
+  function engineBPhotoUrls(paths,cb){
+    try{
+      if(!client||!session||typeof cb!=='function'){if(cb)cb({});return;}
+      var uniq={};(paths||[]).forEach(function(p){if(p)uniq[p]=1;});
+      var list=Object.keys(uniq);
+      if(!list.length){cb({});return;}
+      client.storage.from('engine-b-photos').createSignedUrls(list,60*60).then(function(r){
+        var map={};
+        try{
+          if(r&&!r.error&&(r.data||[]).length){
+            r.data.forEach(function(d){if(d&&d.path&&d.signedUrl)map[d.path]=d.signedUrl;});
+          }
+        }catch(e){}
+        try{cb(map);}catch(e){cb({});}
+      }).catch(function(){try{cb({});}catch(e){}});
+    }catch(e){try{cb({});}catch(_){}}
   }
 
   window.EtieCloud={
@@ -2463,10 +2521,11 @@ function fetchChallengeReports(cb){
     deletePhoto:deletePhoto,
     pullShared:pullShared, subscribeReviews:subscribeReviews, subscribeReports:subscribeReports,
     engineBTick:engineBTick, engineBJoinLobby:engineBJoinLobby, engineBLeaveLobby:engineBLeaveLobby,
-    engineBSubmitEntry:engineBSubmitEntry, engineBCastVote:engineBCastVote, engineBFinalizeRound:engineBFinalizeRound,
-    engineBMyPoints:engineBMyPoints, engineBFetchRounds:engineBFetchRounds, engineBFetchLobbyCounts:engineBFetchLobbyCounts,
+    engineBSubmitEntry:engineBSubmitEntry, engineBCastVote:engineBCastVote, engineBFinalizeWeek:engineBFinalizeWeek,
+    engineBMyPoints:engineBMyPoints, engineBFetchSeasons:engineBFetchSeasons, engineBFetchWeeks:engineBFetchWeeks, engineBFetchLobbyCounts:engineBFetchLobbyCounts,
+    engineBFetchMyLobby:engineBFetchMyLobby, engineBFetchMyVotes:engineBFetchMyVotes, engineBFetchMyEntry:engineBFetchMyEntry, engineBFetchCrowns:engineBFetchCrowns,
     engineBFetchPublicEntries:engineBFetchPublicEntries, engineBFetchPlaces:engineBFetchPlaces,
-    engineBFetchPlaceReveals:engineBFetchPlaceReveals, engineBFetchStandings:engineBFetchStandings, engineBUploadPhoto:engineBUploadPhoto,
+    engineBFetchPlaceReveals:engineBFetchPlaceReveals, engineBFetchStandings:engineBFetchStandings, engineBUploadPhoto:engineBUploadPhoto, engineBPhotoUrls:engineBPhotoUrls,
     getClient:function(){return client;}, getSession:function(){return session;}, isSharedOn:isSharedOn
   };
   document.addEventListener('DOMContentLoaded',init);

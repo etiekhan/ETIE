@@ -4,7 +4,7 @@
 -- Idempotent CREATE OR REPLACE VIEW.
 -- ============================================================
 
-"create or replace view engine_b_entry_counts as
+create or replace view engine_b_entry_counts as
 select season_id, week_number, count(*)::int as entry_count
 from engine_b_entries
 group by season_id, week_number;

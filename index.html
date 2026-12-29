@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Syne:wght@700;800&family=DM+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
 <!-- Phase 1: split from single-file prototype, no visual changes -->
-  <link rel="stylesheet" href="styles.css?v=101">
+  <link rel="stylesheet" href="styles.css?v=102">
 <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css">
 </head>
 <body>
@@ -22,7 +22,6 @@
     <button class="snav-btn" id="albanyNavBtn" onclick="showAlbany303()">Albany 303</button>
     <button class="snav-btn" onclick="showScreen('map')">Map</button>
     <button class="snav-btn" onclick="showScreen('messages')">Messages</button>
-    <button class="snav-btn" onclick="showScreen('challenges')">Challenges</button>
     <button class="snav-btn" onclick="showScreen('engine-b')">Turf</button>
     <button class="snav-btn" onclick="showScreen('profile')">Profile</button>
     <span class="derived-badge" id="derivedBadge">📍 …</span>
@@ -36,6 +35,7 @@
       <div class="avatar-dropdown hidden" id="avatarDropdown" role="menu">
         <button class="menu-item" id="navMapBtn" onclick="closeAvatarMenu();closeAllModals();showScreen('map')">🗺️ Map</button>
         <button class="menu-item" id="navProfileBtn" onclick="closeAvatarMenu();showScreen('profile')">Profile</button>
+        <button class="menu-item" onclick="closeAvatarMenu();showScreen('challenges')">⚡ Challenges</button>
         <button class="menu-item" id="navQuestBtn" onclick="closeAvatarMenu();openQuestDrawer()">⚡ Side Quest</button>
         <button class="menu-item" onclick="closeAvatarMenu();openStandaloneLog()">📸 Log a memory</button>
         <button class="menu-item" id="signOutBtn" onclick="EtieCloud.signOut()">Sign out</button>

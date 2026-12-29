@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Syne:wght@700;800&family=DM+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
 <!-- Phase 1: split from single-file prototype, no visual changes -->
-  <link rel="stylesheet" href="styles.css?v=100">
+  <link rel="stylesheet" href="styles.css?v=101">
 <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css">
 </head>
 <body>
@@ -23,7 +23,7 @@
     <button class="snav-btn" onclick="showScreen('map')">Map</button>
     <button class="snav-btn" onclick="showScreen('messages')">Messages</button>
     <button class="snav-btn" onclick="showScreen('challenges')">Challenges</button>
-    <button class="snav-btn" onclick="showScreen('engine-b')">Engine B</button>
+    <button class="snav-btn" onclick="showScreen('engine-b')">Turf</button>
     <button class="snav-btn" onclick="showScreen('profile')">Profile</button>
     <span class="derived-badge" id="derivedBadge">📍 …</span>
   </div>
@@ -120,6 +120,7 @@
         <div class="lite-avatar" id="liteAvatar" onclick="document.getElementById('litePhotoInput').click()" title="Upload photo"><span>+</span></div>
         <div style="flex:1;min-width:0;">
           <input id="liteNick" maxlength="24" placeholder="Pick a nickname" autocomplete="nickname" oninput="saveLiteProfile()">
+          <p class="muted small" style="margin:4px 0 0;">This is how you'll appear across memories, challenges, and Turf reveals.</p>
           <div class="muted small" id="liteRoleLine">—</div>
         </div>
       </div>
@@ -158,7 +159,7 @@
       <div class="field"><label>Footprint</label><div id="footprintStrip" class="footprint-strip"></div></div>
       <div class="field" id="doneSpotsWrap"><label id="doneSpotsTitle">Local Spots <span class="small muted">(up to 3)</span></label><div id="doneSpots" class="spot-grid spot-readonly"></div></div>
       <div class="field"><label>Hall of Lore</label><div id="hallOfLore" class="hall-of-lore"></div></div>
-      <div style="display:flex;gap:8px;margin-top:12px;"><button class="secondary" onclick="editProfile()">Edit Profile</button></div>
+      <div style="display:flex;gap:8px;margin-top:12px;flex-wrap:wrap;"><button class="secondary" id="wrapProfileBtn" style="display:none;" onclick="openWrapCard()">Generate My Season 1 Wrap</button><button class="secondary" onclick="editProfile()">Edit Profile</button></div>
     </div>
     <!-- Passport Tab -->
     <div id="passportView" style="display:none;" class="passport-view">
@@ -617,7 +618,7 @@
   <script src="map-style.js"></script>
   <script src="time-stamps.js?v=2"></script>
   <script src="data/engine-b-places.js?v=1"></script>
-  <script src="app.js?v=238"></script>
-  <script src="supabase-sync.js?v=144"></script>
+  <script src="app.js?v=239"></script>
+  <script src="supabase-sync.js?v=145"></script>
 </body>
 </html>

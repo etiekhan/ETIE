@@ -379,6 +379,13 @@ html,body{height:100%;width:100%;margin:0;padding:0;overflow:hidden;background:#
 .overlay-panel .muted{color:rgba(255,255,255,.65);}
 .overlay-panel .panel{padding:18px;}
 #albany.overlay-panel{left:auto;right:16px;transform:none;width:min(480px,calc(100vw - 32px));}
+.eb-crown-pill{display:inline-flex;align-items:center;gap:4px;padding:4px 10px;border-radius:999px;background:rgba(13,13,18,.88);border:1px solid rgba(255,255,255,.25);color:#fff;font-size:11px;font-weight:700;letter-spacing:.02em;white-space:nowrap;box-shadow:0 4px 14px rgba(0,0,0,.45);cursor:pointer;}
+.eb-status-dot{display:inline-block;width:8px;height:8px;border-radius:50%;flex:none;}
+.eb-status-dot.pulsing{animation:ebDotPulse 1.8s ease-in-out infinite;}
+@keyframes ebDotPulse{0%,100%{opacity:1}50%{opacity:.35}}
+@media (prefers-reduced-motion: reduce){.eb-status-dot.pulsing{animation:none;}}
+.eb-feature-card{cursor:pointer;}
+.eb-feature-card:active{transform:scale(.99);}
 .overlay-panel input,.overlay-panel textarea,.overlay-panel select{background:rgba(255,255,255,.08)!important;border-color:rgba(255,255,255,.16)!important;color:#fff!important;}
 .overlay-panel .secondary{background:rgba(255,255,255,.1)!important;border-color:rgba(255,255,255,.2)!important;color:#fff!important;}
 .overlay-panel .status{background:rgba(255,255,255,.14)!important;color:#fff!important;}

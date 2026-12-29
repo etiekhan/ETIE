@@ -409,9 +409,11 @@ select
   e.letter,
   e.note,
   e.photo_path,
-  e.rarity,
+  case when w.status = 'revealed' then e.rarity else null end as rarity,
   e.created_at
 from engine_b_entries e
+join engine_b_weeks w
+  on w.season_id = e.season_id and w.week_number = e.week_number
 where e.letter is not null
   and engine_b_is_enabled()
   and engine_b_is_allowed(auth.uid())
@@ -421,6 +423,14 @@ where e.letter is not null
        or (b.blocker_id = e.user_id and b.blocked_id = auth.uid())
   );
 grant select on engine_b_entries_public to authenticated;
+
+-- Entry counts per week (owner-run aggregate view, like lobby counts):
+-- clients cannot COUNT engine_b_entries directly (own-row RLS only).
+create or replace view engine_b_entry_counts as
+select season_id, week_number, count(*)::int as entry_count
+from engine_b_entries
+group by season_id, week_number;
+grant select on engine_b_entry_counts to authenticated;
 
 -- ============================================================
 -- 7. VOTES — anonymous 1-5 ratings, hidden until reveal
@@ -570,14 +580,24 @@ create policy "eb reveals read" on engine_b_place_reveals
 -- 12. SEASON CROWNS — place crowns + Keeper of Central
 -- ============================================================
 create table if not exists engine_b_season_crowns (
+  id uuid primary key default gen_random_uuid(),
   season_id uuid not null references engine_b_seasons(id) on delete cascade,
   place_id text references engine_b_places(id),
   crown_type text not null check (crown_type in ('place_crown','keeper_of_central')),
   user_id uuid not null references auth.users(id),
   score numeric(8,2) not null,
-  awarded_at timestamptz not null default now(),
-  primary key (season_id, place_id)
+  week_number int,
+  awarded_at timestamptz not null default now()
 );
+-- One live place crown per place; one Keeper of Central per season.
+-- (place_id is NULL for the Keeper row, so these are partial uniques
+-- rather than PK columns — a composite PK would reject the Keeper row.)
+create unique index if not exists engine_b_season_crowns_place_uq
+  on engine_b_season_crowns (season_id, place_id)
+  where crown_type = 'place_crown';
+create unique index if not exists engine_b_season_crowns_keeper_uq
+  on engine_b_season_crowns (season_id)
+  where crown_type = 'keeper_of_central';
 alter table engine_b_season_crowns enable row level security;
 
 drop policy if exists "eb crowns read" on engine_b_season_crowns;
@@ -975,10 +995,17 @@ begin
     on conflict (season_id, week_number, entry_id) do nothing;
   end loop;
 
-  -- Weekly winner per place: highest score, ties to earliest submission
+  -- Weekly winner per place: highest score, ties to earliest submission.
+  -- Display name: profile nickname if set, else participant display name
+  -- only when the user opted in (show_name), else "Member".
+  -- Never expose email, Google full name, or raw UUID.
   for v_score in
     select distinct on (e.place_id) e.place_id, e.id as entry_id, e.user_id, ws.total,
-           coalesce(nullif(trim(p.display_name), ''), 'A local') as name,
+           coalesce(
+             nullif(trim(pp.display_name), ''),
+             case when coalesce(p.show_name, false) then nullif(trim(p.display_name), '') end,
+             'Member'
+           ) as name,
            coalesce(p.display_colour, '#6c757d') as colour,
            e.letter
     from engine_b_entries e
@@ -986,6 +1013,8 @@ begin
       and ws.season_id = p_season_id and ws.week_number = p_week_number
     left join engine_b_participants p
       on p.season_id = p_season_id and p.user_id = e.user_id
+    left join public.etie_profiles pp
+      on pp.user_id = e.user_id
     where e.season_id = p_season_id and e.week_number = p_week_number
     order by e.place_id, ws.total desc, e.created_at asc
   loop
@@ -1000,12 +1029,18 @@ begin
       )
     );
 
-    -- Assign place crown (first iteration per place is the winner due to ORDER BY)
+    -- Assign/transfer place crown to this week's winner (first row per
+    -- place due to ORDER BY). Places with no entries this week are not
+    -- visited here, so the previous holder retains the crown until beaten.
     insert into engine_b_season_crowns
-      (season_id, place_id, crown_type, user_id, score, awarded_at)
+      (season_id, place_id, crown_type, user_id, score, week_number, awarded_at)
     values
-      (p_season_id, v_score.place_id, 'place_crown', v_score.user_id, v_score.total, now())
-    on conflict (season_id, place_id) where crown_type = 'place_crown' do nothing;
+      (p_season_id, v_score.place_id, 'place_crown', v_score.user_id, v_score.total, p_week_number, now())
+    on conflict (season_id, place_id) where crown_type = 'place_crown' do update
+      set user_id = excluded.user_id,
+          score = excluded.score,
+          week_number = excluded.week_number,
+          awarded_at = now();
   end loop;
 
   -- Publish reveal per place
@@ -1092,7 +1127,7 @@ begin
       (season_id, place_id, crown_type, user_id, score, awarded_at)
     values
       (p_season_id, null, 'keeper_of_central', v_keeper_user, v_keeper_score, now())
-    on conflict (season_id, place_id) where crown_type = 'keeper_of_central' do nothing;
+    on conflict (season_id) where crown_type = 'keeper_of_central' do nothing;
   end if;
 
   update engine_b_seasons set status = 'completed' where id = p_season_id;
@@ -1135,6 +1170,73 @@ begin
 end;
 $$;
 revoke execute on function engine_b_cleanup_season(uuid) from public, anon, authenticated;
+
+-- Admin-only: set the 3 weekly featured spots in one transaction.
+-- Resets every non-common profile for the season to common, then sets
+-- the chosen exceptional/rare/uncommon rows. Server-side admin check.
+create or replace function engine_b_set_featured_spots(
+  p_season_id uuid,
+  p_exceptional_place text, p_exceptional_cat text,
+  p_rare_place text, p_rare_cat text,
+  p_uncommon_place text, p_uncommon_cat text,
+  p_reason text default 'Weekly featured rotation'
+) returns json language plpgsql security definer as $$
+declare
+  v_reason text := coalesce(nullif(trim(p_reason), ''), 'Weekly featured rotation');
+  v_pair text;
+  v_pairs text[] := array[
+    p_exceptional_place || '|' || p_exceptional_cat,
+    p_rare_place || '|' || p_rare_cat,
+    p_uncommon_place || '|' || p_uncommon_cat
+  ];
+  v_pair_row text;
+begin
+  if not engine_b_is_admin() then
+    raise exception 'FORBIDDEN';
+  end if;
+
+  -- No duplicate (place, category) pairs (exact string compare after trim)
+  if (select count(distinct trim(p)) from unnest(v_pairs) as p) <> 3 then
+    raise exception 'DUPLICATE_FEATURED_SPOT';
+  end if;
+
+  -- Every chosen pair must exist as a rarity profile row for this season
+  foreach v_pair_row in array v_pairs loop
+    if not exists (
+      select 1 from engine_b_rarity_profiles rp
+      where rp.season_id = p_season_id
+        and (rp.place_id || '|' || rp.category) = trim(v_pair_row)
+    ) then
+      raise exception 'FEATURED_SPOT_NOT_FOUND: %', v_pair_row;
+    end if;
+  end loop;
+
+  -- Reset current featured rows, then set the new three (trigger requires
+  -- a non-empty reason on rarity change and stamps last_changed_by).
+  update engine_b_rarity_profiles
+  set rarity = 'common', last_changed_reason = v_reason
+  where season_id = p_season_id and rarity <> 'common';
+
+  update engine_b_rarity_profiles
+  set rarity = 'exceptional', last_changed_reason = v_reason
+  where season_id = p_season_id and place_id = trim(p_exceptional_place) and category = trim(p_exceptional_cat);
+
+  update engine_b_rarity_profiles
+  set rarity = 'rare', last_changed_reason = v_reason
+  where season_id = p_season_id and place_id = trim(p_rare_place) and category = trim(p_rare_cat);
+
+  update engine_b_rarity_profiles
+  set rarity = 'uncommon', last_changed_reason = v_reason
+  where season_id = p_season_id and place_id = trim(p_uncommon_place) and category = trim(p_uncommon_cat);
+
+  return json_build_object(
+    'ok', true,
+    'exceptional', p_exceptional_place || '|' || p_exceptional_cat,
+    'rare', p_rare_place || '|' || p_rare_cat,
+    'uncommon', p_uncommon_place || '|' || p_uncommon_cat
+  );
+end;
+$$;
 
 -- The tick: advances season lobby -> active, weeks through lifecycle
 create or replace function engine_b_tick()
@@ -1277,6 +1379,7 @@ grant execute on function engine_b_tick() to authenticated;
 grant execute on function engine_b_finalize_week(uuid, int, boolean) to authenticated;
 grant execute on function engine_b_finalize_season(uuid, boolean) to authenticated;
 grant execute on function engine_b_my_points(uuid) to authenticated;
+grant execute on function engine_b_set_featured_spots(uuid, text, text, text, text, text, text, text) to authenticated;
 
 -- ============================================================
 -- 18. SEED DATA — Season 1: Jan 6 – Feb 3, 2027

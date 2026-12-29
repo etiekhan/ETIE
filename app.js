@@ -814,7 +814,7 @@ function showScreen(id){
     if(id==='profile'){renderLiteProfile();try{addQuestionArchiveLink();}catch(e){}}
     if(id==='messages'){try{renderHookChatList();}catch(e){}}
     if(id==='challenges'){if(!requireSignIn('Sign in with Google to view Challenges.'))return;try{renderChallengesScreen();}catch(e){}}
-    if(id==='engine-b'){if(!requireSignIn('Sign in with Google to play Engine B.'))return;try{renderEngineBScreen();}catch(e){}}
+    if(id==='engine-b'){if(!requireSignIn('Sign in with Google to play Turf.'))return;try{renderEngineBScreen();}catch(e){}}
     if(id==='map'){try{initHKMap();if(window.maplibregl&&_map){setTimeout(function(){try{_map.resize();}catch(e){}},120);}renderMapPins();renderChallengePinsOnMap();}catch(e){}}
   }catch(e){}
 }
@@ -1080,6 +1080,7 @@ function renderLiteProfile(){
     var so=document.getElementById('liteSignedOut'); if(so)so.style.display=signed?'none':'';
     var fm=document.getElementById('liteForm'); if(fm)fm.style.display=signed?'':'none';
     if(!signed)return;
+    try{var _wb=document.getElementById('wrapProfileBtn');if(_wb)_wb.style.display=engineBWrapEligible((typeof _ebSeason!=='undefined')?_ebSeason:null)?'':'none';}catch(e){}
     var tr=ETIE.traveller||{};
     var nick=tr.nickname||ETIE.local.displayName||'';
     var ni=document.getElementById('liteNick'); if(ni&&document.activeElement!==ni)ni.value=nick;
@@ -5900,6 +5901,7 @@ function clearHookPins(){
   }catch(e){}
 }
 
+var _ebCrownMarkers=[];
 function clearEngineBTerritories(){
   try{
     _engineBTerritoryLayers.forEach(function(id){
@@ -5907,7 +5909,26 @@ function clearEngineBTerritories(){
       if(_map&&_map.getSource(id))_map.removeSource(id);
     });
     _engineBTerritoryLayers=[];
+    _ebCrownMarkers.forEach(function(m){try{m.remove();}catch(e){}});
+    _ebCrownMarkers=[];
   }catch(e){}
+}
+
+function engineBDisplayName(name){
+  try{
+    var n=String(name==null?'':name).trim();
+    return n||'Member';
+  }catch(e){return 'Member';}
+}
+
+var _ebAccentPalette=['#F43F9E','#38BDF8','#A78BFA','#FACC15','#FB923C','#34D399','#F87171','#818CF8'];
+function engineBAccentFor(userId){
+  try{
+    var s=String(userId||'');
+    var h=5381;
+    for(var i=0;i<s.length;i++){h=((h*33)^s.charCodeAt(i))>>>0;}
+    return _ebAccentPalette[h%_ebAccentPalette.length];
+  }catch(e){return '#38BDF8';}
 }
 
 function placeColorFor(place){
@@ -5922,51 +5943,93 @@ function renderEngineBTerritories(){
   try{
     if(!window.maplibregl||!_map)return;
     clearEngineBTerritories();
-    var places=window.ETIE_ENGINE_B_PLACES||[];
-    // Render each territory as a fill layer + outline layer
-    places.forEach(function(place){
-      if(!place||!place.is_active)return;
-      var layerId='eb-territory-'+place.id;
-      var sourceId='eb-territory-source-'+place.id;
-      var color=placeColorFor(place);
-      // Remove if exists
-      if(_map.getLayer(layerId))_map.removeLayer(layerId);
-      if(_map.getSource(sourceId))_map.removeSource(sourceId);
-      _map.addSource(sourceId,{type:'geojson',data:{type:'Feature',geometry:place.boundary_geojson}});
-      // Fill
-      _map.addLayer({
-        id:layerId+'-fill',
-        type:'fill',
-        source:sourceId,
-        paint:{
-          'fill-color':color,
-          'fill-opacity':0.14,
-          'fill-antialias':true
-        }
-      });
-      // Outline
-      _map.addLayer({
-        id:layerId+'-line',
-        type:'line',
-        source:sourceId,
-        paint:{
+    var draw=function(holderByPlace,nameByUser){
+      var places=window.ETIE_ENGINE_B_PLACES||[];
+      places.forEach(function(place){
+        if(!place||!place.is_active)return;
+        var layerId='eb-territory-'+place.id;
+        var sourceId='eb-territory-source-'+place.id;
+        var holder=holderByPlace[place.id]||null;
+        var color=holder?engineBAccentFor(holder.user_id):'#64748B';
+        if(holder)_engineBPlaceColors[place.id]=color;else delete _engineBPlaceColors[place.id];
+        if(_map.getLayer(layerId+'-fill'))_map.removeLayer(layerId+'-fill');
+        if(_map.getLayer(layerId+'-line'))_map.removeLayer(layerId+'-line');
+        if(_map.getSource(sourceId))_map.removeSource(sourceId);
+        _map.addSource(sourceId,{type:'geojson',data:{type:'Feature',geometry:place.boundary_geojson}});
+        _map.addLayer({
+          id:layerId+'-fill',
+          type:'fill',
+          source:sourceId,
+          paint:{
+            'fill-color':color,
+            'fill-opacity':holder?0.10:0,
+            'fill-antialias':true
+          }
+        });
+        var linePaint={
           'line-color':color,
-          'line-width':2,
-          'line-opacity':0.7
+          'line-width':holder?2:1.5,
+          'line-opacity':holder?1:0.35
+        };
+        if(!holder)linePaint['line-dasharray']=[2,1.5];
+        _map.addLayer({
+          id:layerId+'-line',
+          type:'line',
+          source:sourceId,
+          paint:linePaint
+        });
+        _engineBTerritoryLayers.push(layerId+'-fill');
+        _engineBTerritoryLayers.push(layerId+'-line');
+
+        // Floating crown pill at the polygon centre for claimed places
+        if(holder&&place.boundary_geojson&&place.boundary_geojson.coordinates&&place.boundary_geojson.coordinates[0]){
+          try{
+            var coords=place.boundary_geojson.coordinates[0];
+            var cLng=coords.reduce(function(s,c){return s+c[0];},0)/coords.length;
+            var cLat=coords.reduce(function(s,c){return s+c[1];},0)/coords.length;
+            var pill=document.createElement('div');
+            pill.className='eb-crown-pill';
+            pill.textContent='♛ '+engineBDisplayName(nameByUser[holder.user_id]);
+            pill.style.borderColor=color;
+            (function(pid){pill.onclick=function(e){try{e.stopPropagation();}catch(_){}openPlacePanel(pid);};})(place.id);
+            var marker=new maplibregl.Marker({element:pill,anchor:'center'}).setLngLat([cLng,cLat]).addTo(_map);
+            _ebCrownMarkers.push(marker);
+          }catch(e){}
         }
       });
-      _engineBTerritoryLayers.push(layerId+'-fill');
-      _engineBTerritoryLayers.push(layerId+'-line');
-    });
-    // Fit map to show all seven territories
-    try{
-      var bounds=new maplibregl.LngLatBounds();
-      places.forEach(function(p){
-        if(!p||!p.boundary_geojson||!p.boundary_geojson.coordinates)return;
-        p.boundary_geojson.coordinates[0].forEach(function(c){bounds.extend([c[0],c[1]]);});
+      try{
+        var bounds=new maplibregl.LngLatBounds();
+        places.forEach(function(p){
+          if(!p||!p.boundary_geojson||!p.boundary_geojson.coordinates)return;
+          p.boundary_geojson.coordinates[0].forEach(function(c){bounds.extend([c[0],c[1]]);});
+        });
+        if(!bounds.isEmpty())_map.fitBounds(bounds,{padding:60,maxZoom:15,duration:1000});
+      }catch(e){}
+    };
+    var drawUnclaimed=function(){draw({},{});};
+    if(!window.EtieCloud||!window.EtieCloud.engineBFetchSeasons){drawUnclaimed();return;}
+    engineBFetchSeasons(function(seasons){
+      var s=(seasons||[]).find(function(x){return x.status==='active';})
+          ||(seasons||[]).find(function(x){return x.status==='lobby';})
+          ||(seasons||[])[0]||null;
+      if(!s){drawUnclaimed();return;}
+      engineBFetchCrowns(s.id,function(crowns){
+        var byPlace={};
+        (crowns||[]).forEach(function(c){if(c.crown_type==='place_crown'&&c.place_id)byPlace[c.place_id]=c;});
+        var ids=[];
+        Object.keys(byPlace).forEach(function(k){var uid=byPlace[k].user_id;if(uid&&ids.indexOf(uid)===-1)ids.push(uid);});
+        var nameByUser={};
+        var done=function(){draw(byPlace,nameByUser);};
+        try{
+          var client=window.EtieCloud.getClient&&window.EtieCloud.getClient();
+          if(!client||!ids.length){done();return;}
+          client.from('etie_profiles').select('user_id,display_name').in('user_id',ids).then(function(r){
+            try{(r.data||[]).forEach(function(p){nameByUser[p.user_id]=p.display_name;});}catch(e){}
+            done();
+          }).catch(function(){done();});
+        }catch(e){done();}
       });
-      if(!bounds.isEmpty())_map.fitBounds(bounds,{padding:60,maxZoom:15,duration:1000});
-    }catch(e){}
+    });
   }catch(e){console.error('renderEngineBTerritories',e);}
 }
 
@@ -5992,28 +6055,24 @@ function openPlacePanel(placeId){
     +'<div style="height:100%;background:'+color+';width:70%;"></div></div>'
     +'<div style="display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:12px;">'
     +'<div style="flex:1;min-width:0;">'
-    +'<div style="font-size:11px;text-transform:uppercase;letter-spacing:.18em;color:'+color+';font-weight:800;margin-bottom:6px;">'+place.place_type+'</div>'
+    +'<div style="font-size:11px;text-transform:uppercase;letter-spacing:.18em;color:'+color+';font-weight:800;margin-bottom:6px;">'+place.place_type+' <span id="ebPanelDiff" style="opacity:.75;"></span></div>'
     +'<h2 style="font-family:var(--font-logo, Syne),sans-serif;font-size:22px;font-weight:800;letter-spacing:-.03em;margin:0 0 4px;color:#fff;">'+place.name+'</h2>'
     +'<div style="font-size:13px;color:rgba(255,255,255,.65);line-height:1.5;">'+place.description+'</div>'
     +'</div>'
     +'<div style="min-width:80px;text-align:right;">'
     +'<div style="display:inline-block;padding:6px 10px;border-radius:999px;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.16);color:#fff;font-size:11px;font-weight:700;">Territory</div>'
     +'</div></div>'
-    +'<div style="margin-top:14px;padding-top:14px;border-top:1px solid rgba(255,255,255,.08);">'
-    +'<div style="font-size:11px;text-transform:uppercase;letter-spacing:.15em;color:rgba(255,255,255,.45);font-weight:800;margin-bottom:8px;">Current season holder</div>'
-    +'<div style="display:flex;align-items:center;gap:10px;">'
-    +'<div style="width:32px;height:32px;border-radius:50%;background:'+color+';display:flex;align-items:center;justify-content:center;font-size:14px;font-weight:700;color:#000;">'+color.charAt(1)+'</div>'
-    +'<div><strong style="font-size:15px;color:#fff;">No holder yet</strong><div class="muted small" style="color:rgba(255,255,255,.5);">Unclaimed · neutral</div></div>'
+    +'<div style="margin-top:14px;padding-top:14px;border-top:1px solid rgba(255,255,255,.08);" id="ebPanelHolder">'
+    +'<div class="muted small">Checking holder…</div>'
     +'</div>'
-    +'<div style="margin-top:10px;font-size:12px;color:rgba(255,255,255,.55);">Season influence — not yet calculated.</div>'
-    +'</div>'
-    +'<div style="margin-top:16px;">'
+    +'<div style="margin-top:16px;display:none;" id="ebPanelEnterWrap">'
     +'<div style="font-size:11px;text-transform:uppercase;letter-spacing:.15em;color:rgba(255,255,255,.45);font-weight:800;margin-bottom:8px;">Submit an experience</div>'
-    +'<button onclick="closePlacePanel();openEngineBSubmission(\''+place.id+'\')" style="width:100%;padding:12px 16px;background:'+color+';color:'+(color==='#6c757d'?'#fff':'#000')+';border:0;border-radius:10px;cursor:pointer;font-weight:700;font-size:14px;">Add experience</button>'
+    +'<button onclick="closePlacePanel();openEngineBSubmission(\''+place.id+'\')" style="width:100%;padding:12px 16px;background:'+color+';color:'+(color==='#6c757d'?'#fff':'#000')+';border:0;border-radius:10px;cursor:pointer;font-weight:700;font-size:14px;">Enter this spot</button>'
     +'</div>'
     +'<div style="margin-top:16px;font-size:11px;color:rgba(255,255,255,.4);">Boundaries are manually reviewed polygons. A submission counts for this place only when its location falls inside this territory.</div>'
     +'</div>';
     panel.classList.remove('hidden');
+    try{engineBFillPlacePanel(place);}catch(e){}
     // Fly to place
     try{
       var coords=place.boundary_geojson.coordinates[0];
@@ -6022,6 +6081,68 @@ function openPlacePanel(placeId){
       _map.flyTo({center:[centerLng,centerLat],zoom:16,duration:1000});
     }catch(e){}
   }catch(e){console.error('openPlacePanel',e);}
+}
+
+function engineBFillPlacePanel(place){
+  try{
+    var holderBox=document.getElementById('ebPanelHolder');
+    var enterWrap=document.getElementById('ebPanelEnterWrap');
+    var diffEl=document.getElementById('ebPanelDiff');
+    var render=function(holder,holderName,weeks){
+      var wk=(weeks||[]).find(function(w){return w.status==='entries_open';})
+          ||(weeks||[]).find(function(w){return w.status==='pending';})
+          ||null;
+      if(diffEl){
+        var dbPlace=(_ebPlaces||[]).find(function(p){return p.id===place.id;});
+        var mult=dbPlace?dbPlace.difficulty_multiplier:(place.difficulty_multiplier!=null?place.difficulty_multiplier:null);
+        diffEl.textContent=(mult!=null&&mult!=='')?('· '+Number(mult).toFixed(1)+'× D'):'';
+      }
+      if(enterWrap)enterWrap.style.display=wk&&wk.status==='entries_open'?'':'none';
+      if(!holderBox)return;
+      if(holder){
+        var accent=engineBAccentFor(holder.user_id);
+        var wkLabel=holder.week_number!=null?('Week '+holder.week_number+' Holder'):'Current holder';
+        holderBox.innerHTML=''
+          +'<div style="font-size:11px;text-transform:uppercase;letter-spacing:.15em;color:rgba(255,255,255,.45);font-weight:800;margin-bottom:8px;">Current holder</div>'
+          +'<div style="display:flex;align-items:center;gap:10px;">'
+          +'<div style="width:32px;height:32px;border-radius:50%;background:'+accent+';display:flex;align-items:center;justify-content:center;font-size:14px;font-weight:700;color:#000;">♛</div>'
+          +'<div><strong style="font-size:15px;color:#fff;">'+engineBEsc(engineBDisplayName(holderName))+'</strong><div class="muted small" style="color:rgba(255,255,255,.5);">'+engineBEsc(wkLabel)+' · '+Number(holder.score||0).toFixed(1)+' pts</div></div>'
+          +'</div>';
+      }else{
+        holderBox.innerHTML=''
+          +'<div style="font-size:11px;text-transform:uppercase;letter-spacing:.15em;color:rgba(255,255,255,.45);font-weight:800;margin-bottom:8px;">Current holder</div>'
+          +'<div style="font-size:15px;color:#fff;font-weight:700;">Unclaimed · Open for Week '+(wk?wk.week_number:'—')+'</div>';
+      }
+    };
+    var seasonId=_ebSeasonId||null;
+    var afterWeeks=function(weeks){
+      engineBFetchCrowns(seasonId,function(crowns){
+        var holder=(crowns||[]).find(function(c){return c.crown_type==='place_crown'&&c.place_id===place.id;})||null;
+        if(!holder){render(null,null,weeks);return;}
+        try{
+          var client=window.EtieCloud.getClient&&window.EtieCloud.getClient();
+          if(!client){render(holder,null,weeks);return;}
+          client.from('etie_profiles').select('display_name').eq('user_id',holder.user_id).maybeSingle().then(function(r){
+            render(holder,(r&&!r.error&&r.data)?r.data.display_name:null,weeks);
+          }).catch(function(){render(holder,null,weeks);});
+        }catch(e){render(holder,null,weeks);}
+      });
+    };
+    var afterSeason=function(season){
+      if(!season){render(null,null,[]);return;}
+      seasonId=season.id;
+      engineBFetchWeeks(seasonId,afterWeeks);
+    };
+    if(seasonId){engineBFetchWeeks(seasonId,afterWeeks);}
+    else{
+      engineBFetchSeasons(function(seasons){
+        var s=(seasons||[]).find(function(x){return x.status==='active';})
+            ||(seasons||[]).find(function(x){return x.status==='lobby';})
+            ||(seasons||[])[0]||null;
+        afterSeason(s);
+      });
+    }
+  }catch(e){}
 }
 
 function closePlacePanel(){
@@ -6037,7 +6158,7 @@ function openEngineBSubmission(placeId){
     var me=myUid();if(!me){toast('Sign in first.');return;}
     var week=(_ebWeeks||[]).find(function(w){return w.status==='entries_open';});
     if(week&&_ebSeasonId){openEngineBSubmissionFromScreen(_ebSeasonId,week.week_number);}
-    else{showScreen('engine-b');toast('No week is open for entries right now — see Engine B.');}
+    else{showScreen('engine-b');toast('No week is open for entries right now — see Turf.');}
   }catch(e){toast('Submission failed');}
 }
 
@@ -6066,6 +6187,10 @@ var _ebMyJoined=false;
 var _ebStandings=[];
 var _ebCrowns=[];
 var _ebMyPointsVal=null;
+var _ebWeekCounts={};
+var _ebRarityProfiles=[];
+var _ebFeatured=[];
+var _ebRevealMyEntries=[];
 var _ebUploading=false;
 var _ebSubmitLat=null;
 var _ebSubmitLng=null;
@@ -6078,7 +6203,7 @@ function renderEngineBScreen(){
   try{
     var box=document.getElementById('engineBContent');if(!box)return;
     if(!window.EtieCloud){box.innerHTML='<div class="muted small">Cloud not ready.</div>';return;}
-    if(!myUid()){box.innerHTML='<div class="muted small">Sign in to play Engine B.</div><button class="primary" onclick="EtieCloud.signInWithGoogle()">Sign in with Google</button>';return;}
+    if(!myUid()){box.innerHTML='<div class="muted small">Sign in to play Turf.</div><button class="primary" onclick="EtieCloud.signInWithGoogle()">Sign in with Google</button>';return;}
     box.innerHTML='<div class="muted small">Loading Engine B...</div>';
     // Advance any due lifecycle transitions first (stale-reveal-on-load).
     engineBTick(function(){
@@ -6114,11 +6239,19 @@ function engineBFetchAll(cb){
             _ebStandings=standings||[];
             engineBFetchCrowns(seasonId,function(crowns){
               _ebCrowns=crowns||[];
-              engineBFetchMyLobby(seasonId,function(joined){
-                _ebMyJoined=!!joined;
-                engineBMyPoints(seasonId,function(ok,data){
-                  _ebMyPointsVal=ok?data:null;
-                  cb&&cb();
+              engineBFetchEntryCounts(seasonId,function(counts){
+                _ebWeekCounts={};
+                (counts||[]).forEach(function(c){_ebWeekCounts[c.week_number]=c.entry_count||0;});
+                engineBFetchRarityProfiles(seasonId,function(profiles){
+                  _ebRarityProfiles=profiles||[];
+                  _ebFeatured=_ebRarityProfiles.filter(function(p){return p.rarity&&p.rarity!=='common';});
+                  engineBFetchMyLobby(seasonId,function(joined){
+                    _ebMyJoined=!!joined;
+                    engineBMyPoints(seasonId,function(ok,data){
+                      _ebMyPointsVal=ok?data:null;
+                      cb&&cb();
+                    });
+                  });
                 });
               });
             });
@@ -6140,6 +6273,11 @@ function engineBFetchMyVotes(seasonId,weekNumber,cb){if(window.EtieCloud&&window
 function engineBFetchPlaceReveals(seasonId,cb){if(window.EtieCloud&&window.EtieCloud.engineBFetchPlaceReveals)window.EtieCloud.engineBFetchPlaceReveals(seasonId,cb);else cb([]);}
 function engineBFetchStandings(seasonId,cb){if(window.EtieCloud&&window.EtieCloud.engineBFetchStandings)window.EtieCloud.engineBFetchStandings(seasonId,cb);else cb([]);}
 function engineBFetchCrowns(seasonId,cb){if(window.EtieCloud&&window.EtieCloud.engineBFetchCrowns)window.EtieCloud.engineBFetchCrowns(seasonId,cb);else cb([]);}
+function engineBFetchEntryCounts(seasonId,cb){if(window.EtieCloud&&window.EtieCloud.engineBFetchEntryCounts)window.EtieCloud.engineBFetchEntryCounts(seasonId,cb);else cb([]);}
+function engineBFetchRarityProfiles(seasonId,cb){if(window.EtieCloud&&window.EtieCloud.engineBFetchRarityProfiles)window.EtieCloud.engineBFetchRarityProfiles(seasonId,cb);else cb([]);}
+function engineBFetchScores(seasonId,weekNumber,cb){if(window.EtieCloud&&window.EtieCloud.engineBFetchScores)window.EtieCloud.engineBFetchScores(seasonId,weekNumber,cb);else cb([]);}
+function engineBFetchMyEntries(seasonId,cb){if(window.EtieCloud&&window.EtieCloud.engineBFetchMyEntries)window.EtieCloud.engineBFetchMyEntries(seasonId,cb);else cb([]);}
+function engineBSetFeaturedSpots(args,cb){if(window.EtieCloud&&window.EtieCloud.engineBSetFeaturedSpots)window.EtieCloud.engineBSetFeaturedSpots(args,cb);else cb(false,'Cloud not ready.');}
 function engineBFetchMyEntry(seasonId,weekNumber,cb){if(window.EtieCloud&&window.EtieCloud.engineBFetchMyEntry)window.EtieCloud.engineBFetchMyEntry(seasonId,weekNumber,cb);else cb(null);}
 function engineBPhotoUrls(paths,cb){if(window.EtieCloud&&window.EtieCloud.engineBPhotoUrls)window.EtieCloud.engineBPhotoUrls(paths,cb);else cb({});}
 function engineBJoinLobby(seasonId,cb){if(window.EtieCloud&&window.EtieCloud.engineBJoinLobby)window.EtieCloud.engineBJoinLobby(seasonId,cb);else cb(false);}
@@ -6167,12 +6305,48 @@ function renderEngineBView(){
     var week=engineBCurrentWeekPick();
     _ebCurrentWeek=week;
 
+    var _wkCount=week?(_ebWeekCounts[week.week_number]||0):0;
+    var _seasonTotal=0;
+    Object.keys(_ebWeekCounts||{}).forEach(function(k){_seasonTotal+=(_ebWeekCounts[k]||0);});
+    var _dotColor=_wkCount>=3?'#34D399':(_wkCount>=1?'#FB923C':'#64748B');
+    var _dotLabel=_wkCount>=3?('Central · Active (Week '+week.week_number+'/4)'):_wkCount>=1?('Central · Warming up ('+_wkCount+' logged)'):(week?('Central · Quiet (Week '+week.week_number+'/4)'):'Central · Quiet');
+
     var html='';
-    html+='<div style="margin-bottom:12px;">';
+    html+='<div style="margin-bottom:12px;display:flex;justify-content:space-between;align-items:flex-start;gap:10px;">';
+    html+='<div style="flex:1;min-width:0;">';
     html+='<div style="font-size:11px;text-transform:uppercase;letter-spacing:.18em;color:rgba(255,255,255,.5);font-weight:800;margin-bottom:4px;">'+engineBEsc(season.name||'Season')+' · '+engineBEsc(season.status)+'</div>';
-    html+='<h2 style="font-family:var(--font-logo, Syne),sans-serif;font-size:20px;font-weight:800;letter-spacing:-.03em;margin:0 0 6px;color:#fff;">Engine B — Central Territory</h2>';
+    html+='<h2 style="font-family:var(--font-logo, Syne),sans-serif;font-size:20px;font-weight:800;letter-spacing:-.03em;margin:0 0 6px;color:#fff;">Turf — Central Territory</h2>';
     html+='<div style="font-size:13px;color:rgba(255,255,255,.65);line-height:1.5;">'+engineBFmtDate(season.starts_at)+' → '+engineBFmtDate(season.ends_at)+' HKT · All 7 places open all season</div>';
+    html+='<div style="display:flex;align-items:center;gap:6px;margin-top:6px;"><span class="eb-status-dot'+(_wkCount>=3?' pulsing':'')+'" style="background:'+_dotColor+';"></span><span style="font-size:12px;color:rgba(255,255,255,.78);font-weight:700;">'+engineBEsc(_dotLabel)+'</span></div>';
+    html+='<div style="font-size:11px;color:rgba(255,255,255,.45);margin-top:2px;">'+_seasonTotal+' moments logged this season</div>';
     html+='</div>';
+    try{
+      if(isEtieAdmin()){
+        html+='<button onclick="openEngineBAdminModal()" title="Admin: featured spots" aria-label="Admin: featured spots" style="flex:none;width:36px;height:36px;border-radius:10px;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.14);color:rgba(255,255,255,.75);cursor:pointer;font-size:16px;line-height:1;">⚙️</button>';
+      }
+    }catch(e){}
+    html+='</div>';
+
+    // Featured spots (rarity profiles where rarity != common)
+    if(_ebFeatured&&_ebFeatured.length){
+      var _tierOrder={exceptional:0,rare:1,uncommon:2};
+      var _feat=_ebFeatured.slice().sort(function(a,b){return (_tierOrder[a.rarity]||9)-(_tierOrder[b.rarity]||9);});
+      html+='<div style="margin-bottom:10px;"><div style="font-size:11px;text-transform:uppercase;letter-spacing:.15em;color:rgba(255,255,255,.5);font-weight:800;margin-bottom:8px;">This Week\'s Featured Spots</div>';
+      html+='<div style="display:flex;gap:8px;overflow-x:auto;padding-bottom:4px;">';
+      _feat.forEach(function(p){
+        var _dbPlace=(_ebPlaces||[]).find(function(x){return x.id===p.place_id;});
+        var _d=_dbPlace?Number(_dbPlace.difficulty_multiplier||1):1;
+        var _R=p.rarity==='exceptional'?1:p.rarity==='rare'?0.5:p.rarity==='uncommon'?0.25:0;
+        var _pts=(_R*_d*2).toFixed(1);
+        var _tierLabel=p.rarity==='exceptional'?'Exceptional bonus':p.rarity==='rare'?'Rare bonus':'Uncommon bonus';
+        html+='<div class="eb-feature-card" onclick="engineBOpenFeatured('+JSON.stringify(p.place_id)+','+JSON.stringify(p.category)+')" style="flex:0 0 auto;min-width:170px;background:rgba(255,255,255,.06);border:1px solid rgba(251,191,36,.35);border-radius:12px;padding:10px 12px;">'
+          +'<div style="font-size:13px;font-weight:800;color:#fff;">'+engineBEsc(engineBPlaceName(p.place_id))+'</div>'
+          +'<div style="font-size:11px;color:rgba(255,255,255,.6);margin:2px 0;">'+engineBEsc(String(p.category||'').replace(/_/g,' '))+'</div>'
+          +'<div style="font-size:11px;color:#fbbf24;font-weight:700;">'+engineBEsc(_tierLabel)+' · +'+_pts+' pts</div>'
+          +'</div>';
+      });
+      html+='</div></div>';
+    }
 
     // Season lobby card
     html+='<div style="background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.12);border-radius:12px;padding:14px;margin-bottom:10px;">';
@@ -6187,6 +6361,10 @@ function renderEngineBView(){
     if(season.status==='cancelled')html+='<div style="font-size:12px;color:#fbbf24;margin-top:8px;">Season cancelled — fewer than '+(season.min_lobby_joins||4)+' joined the lobby.</div>';
     if(season.status==='completed')html+='<div style="font-size:12px;color:#86efac;margin-top:8px;">Season complete. Final crowns awarded below.</div>';
     html+='</div>';
+
+    if(engineBWrapEligible(season)){
+      html+='<button onclick="openWrapCard()" class="primary" style="width:100%;padding:12px 16px;border-radius:12px;cursor:pointer;font-weight:700;margin-bottom:10px;">Generate My Season 1 Wrap</button>';
+    }
 
     // Weekly strip
     if(_ebWeeks.length){
@@ -6282,7 +6460,15 @@ function engineBUseMyLocation(){
   }catch(e){toast('Could not get your location.');}
 }
 
-function openEngineBSubmissionFromScreen(seasonId,weekNumber){
+function engineBOpenFeatured(placeId,category){
+  try{
+    var w=(_ebWeeks||[]).find(function(x){return x.status==='entries_open';});
+    if(!w||!_ebSeasonId){toast('Entries open Wed 18:00 HKT — featured spots apply then.');return;}
+    openEngineBSubmissionFromScreen(_ebSeasonId,w.week_number,{placeId:placeId,category:category});
+  }catch(e){toast('Could not open entry.');}
+}
+
+function openEngineBSubmissionFromScreen(seasonId,weekNumber,featured){
   try{
     if(!window.EtieCloud||!window.EtieCloud.engineBUploadPhoto){toast('Cloud not ready.');return;}
     if(!myUid()){toast('Sign in first.');return;}
@@ -6296,6 +6482,7 @@ function openEngineBSubmissionFromScreen(seasonId,weekNumber){
     +'<div style="width:min(420px,92vw);max-height:92vh;overflow-y:auto;background:#14101c;border:1px solid rgba(255,255,255,.12);border-radius:20px;color:#fff;padding:24px;position:relative;">'
     +'<button onclick="closeEngineBSubmissionModal()" style="position:absolute;top:12px;right:12px;padding:6px 10px;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.16);border-radius:8px;color:rgba(255,255,255,.7);cursor:pointer;font-size:14px;" aria-label="Close">✕</button>'
     +'<div style="font-size:11px;text-transform:uppercase;letter-spacing:.18em;color:rgba(255,255,255,.5);font-weight:800;margin-bottom:10px;">Week '+weekNumber+' entry</div>'
+    +(featured?'<div style="display:inline-block;padding:5px 10px;border-radius:999px;background:rgba(251,191,36,.15);border:1px solid rgba(251,191,36,.45);color:#fbbf24;font-size:11px;font-weight:700;margin-bottom:12px;">Featured: '+engineBEsc(engineBPlaceName(featured.placeId))+' · '+engineBEsc(String(featured.category||'').replace(/_/g,' '))+'</div>':'')
     +'<div style="margin-bottom:12px;"><label style="display:block;font-size:12px;color:rgba(255,255,255,.7);margin-bottom:6px;">Photo (required)</label><input type="file" id="ebPhotoFile" accept="image/*" style="width:100%;padding:10px;background:rgba(255,255,255,.05);border:1px dashed rgba(255,255,255,.2);border-radius:8px;color:#fff;"></div>'
     +'<div style="margin-bottom:12px;"><label style="display:block;font-size:12px;color:rgba(255,255,255,.7);margin-bottom:6px;">Note (max 140 chars)</label><textarea id="ebNote" rows="2" maxlength="140" style="width:100%;padding:10px;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.12);border-radius:8px;color:#fff;" placeholder="What happened here?"></textarea></div>'
     +'<div style="margin-bottom:12px;"><label style="display:block;font-size:12px;color:rgba(255,255,255,.7);margin-bottom:6px;">Category</label><select id="ebCategory" style="width:100%;padding:10px;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.12);border-radius:8px;color:#fff;">'
@@ -6307,6 +6494,7 @@ function openEngineBSubmissionFromScreen(seasonId,weekNumber){
     +'<button id="ebSubmitBtn" onclick="engineBDoSubmit('+JSON.stringify(seasonId)+','+weekNumber+')" class="primary" style="width:100%;padding:12px 16px;background:#22c55e;color:#000;border:0;border-radius:10px;cursor:pointer;font-weight:700;font-size:14px;">Submit entry</button>'
     +'</div>';
     document.body.appendChild(m);
+    try{if(featured){var _sel=document.getElementById('ebCategory');if(_sel)_sel.value=featured.category;}}catch(e){}
     _ebSubmitLat=null;_ebSubmitLng=null;
     try{if(_map){var c=_map.getCenter();engineBSetSubmitLoc(c.lat,c.lng,'Map centre');}}catch(e){}
   }catch(e){toast('Submission modal failed');}
@@ -6365,6 +6553,7 @@ function renderEngineBVotingSection(seasonId,weekNumber,cb){
               html+='<div style="background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.08);border-radius:10px;padding:12px;margin-bottom:8px;">';
               html+='<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">';
               html+='<span style="display:inline-block;min-width:24px;height:24px;padding:0 6px;border-radius:12px;background:#fbbf24;color:#000;font-weight:800;font-size:13px;text-align:center;line-height:24px;">'+engineBEsc(letter)+'</span>';
+              html+='<span style="font-size:11px;color:rgba(255,255,255,.5);">Rarity: To be revealed</span>';
               if(mine)html+='<span style="font-size:11px;color:#86efac;">Rated ★ '+mine+'</span>';
               html+='</div>';
               if(e.photo_path&&urlByPath[e.photo_path])html+='<img src="'+engineBEsc(urlByPath[e.photo_path])+'" alt="Entry '+engineBEsc(letter)+'" style="width:100%;max-height:200px;object-fit:cover;border-radius:8px;margin-bottom:8px;">';
@@ -6395,56 +6584,561 @@ function engineBCastVoteNow(seasonId,weekNumber,entryId,rating){
   }catch(e){toast('Vote failed');}
 }
 
+function engineBRarityLabel(rarity){
+  try{
+    if(rarity==='uncommon')return 'Golden hour bonus (+0.5 × D)';
+    if(rarity==='rare')return 'Rare pull (+1.0 × D)';
+    if(rarity==='exceptional')return 'Vault-grade find (+2.0 × D)';
+    return 'Standard roll (+0)';
+  }catch(e){return 'Standard roll (+0)';}
+}
+
 function renderEngineBRevealSection(seasonId,weekNumber,cb){
   try{
     engineBFetchPlaceReveals(seasonId,function(reveals){
-      var weekReveals=(reveals||[]).filter(function(r){return r.week_number===weekNumber;});
-      var html='';
-      html+='<div style="background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.12);border-radius:12px;padding:14px;">';
-      html+='<div style="font-size:12px;color:rgba(255,255,255,.8);font-weight:800;margin-bottom:8px;">Week '+weekNumber+' reveal</div>';
-      if(!weekReveals.length){
-        html+='<div style="font-size:12px;color:rgba(255,255,255,.55);">Reveal not published yet.</div>';
-      }else{
-        weekReveals.slice().sort(function(a,b){return String(a.place_id).localeCompare(String(b.place_id));}).forEach(function(r){
-          html+='<div style="padding:10px 0;border-bottom:1px solid rgba(255,255,255,.07);">';
-          html+='<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;"><strong style="font-size:13px;color:#fff;">'+engineBEsc(engineBPlaceName(r.place_id))+'</strong><span style="font-size:11px;color:rgba(255,255,255,.5);">'+(r.entry_count||0)+' entries · '+(r.vote_count||0)+' votes</span></div>';
-          var winners=(r.weekly_winners&&r.weekly_winners.length)?r.weekly_winners:[];
-          winners.forEach(function(w){
-            html+='<div style="display:flex;align-items:center;gap:8px;padding:3px 0;">';
-            html+='<div style="width:22px;height:22px;border-radius:50%;background:'+engineBEsc(w.colour||'#6c757d')+';display:flex;align-items:center;justify-content:center;font-size:10px;font-weight:700;color:#000;">'+engineBEsc(String(w.colour||'#6c757d').charAt(1))+'</div>';
-            html+='<div style="flex:1;min-width:0;font-size:12px;color:#fff;">'+engineBEsc(w.name||'A local')+(r.place_crown_user_id===w.user_id?' 👑':'')+'</div>';
-            html+='<div style="font-size:12px;color:rgba(255,255,255,.7);">'+engineBEsc(w.score)+' pts</div>';
-            html+='</div>';
-          });
-          html+='</div>';
+      engineBFetchScores(seasonId,weekNumber,function(scores){
+        engineBFetchMyEntries(seasonId,function(myEntries){
+          _ebRevealMyEntries=(myEntries||[]).filter(function(e){return e.week_number===weekNumber;});
+          var scoreByUser={};
+          (scores||[]).forEach(function(s){scoreByUser[s.user_id]=s;});
+          // Check which own entries are already copied to Film Roll
+          var copiedById={};
+          var checkIdx=0;
+          var finish=function(){
+            var weekReveals=(reveals||[]).filter(function(r){return r.week_number===weekNumber;});
+            var html='';
+            html+='<div style="background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.12);border-radius:12px;padding:14px;">';
+            html+='<div style="font-size:12px;color:rgba(255,255,255,.8);font-weight:800;margin-bottom:8px;">Week '+weekNumber+' reveal</div>';
+            if(!weekReveals.length){
+              html+='<div style="font-size:12px;color:rgba(255,255,255,.55);">Reveal not published yet.</div>';
+            }else{
+              weekReveals.slice().sort(function(a,b){return String(a.place_id).localeCompare(String(b.place_id));}).forEach(function(r){
+                html+='<div style="padding:10px 0;border-bottom:1px solid rgba(255,255,255,.07);">';
+                html+='<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;"><strong style="font-size:13px;color:#fff;">'+engineBEsc(engineBPlaceName(r.place_id))+'</strong><span style="font-size:11px;color:rgba(255,255,255,.5);">'+(r.entry_count||0)+' entries · '+(r.vote_count||0)+' votes</span></div>';
+                var winners=(r.weekly_winners&&r.weekly_winners.length)?r.weekly_winners:[];
+                winners.forEach(function(w){
+                  var sc=scoreByUser[w.user_id];
+                  html+='<div style="display:flex;align-items:center;gap:8px;padding:3px 0;">';
+                  html+='<div style="width:22px;height:22px;border-radius:50%;background:'+engineBEsc(w.colour||'#6c757d')+';display:flex;align-items:center;justify-content:center;font-size:10px;font-weight:700;color:#000;">'+engineBEsc(String(w.colour||'#6c757d').charAt(1))+'</div>';
+                  html+='<div style="flex:1;min-width:0;"><div style="font-size:12px;color:#fff;">'+engineBEsc(engineBDisplayName(w.name))+(r.place_crown_user_id===w.user_id?' 👑':'')+'</div>';
+                  if(sc)html+='<div style="font-size:10px;color:rgba(251,191,36,.85);">'+engineBEsc(engineBRarityLabel(sc.rarity))+' · rarity +'+parseFloat(sc.rarity_points||0).toFixed(2)+' pts</div>';
+                  html+='</div>';
+                  html+='<div style="font-size:12px;color:rgba(255,255,255,.7);">'+engineBEsc(w.score)+' pts</div>';
+                  html+='</div>';
+                });
+                html+='</div>';
+              });
+            }
+            // Own entries: one-way bridge to Film Roll (post-reveal only)
+            if(_ebRevealMyEntries.length){
+              html+='<div style="margin-top:12px;padding-top:12px;border-top:1px solid rgba(255,255,255,.08);">';
+              html+='<div style="font-size:11px;text-transform:uppercase;letter-spacing:.15em;color:rgba(255,255,255,.45);font-weight:800;margin-bottom:6px;">Your Week '+weekNumber+' entry</div>';
+              _ebRevealMyEntries.forEach(function(e){
+                var saved=!!copiedById[e.id];
+                html+='<div style="display:flex;align-items:center;gap:8px;padding:6px 0;">';
+                html+='<div style="flex:1;min-width:0;"><div style="font-size:12px;color:#fff;">'+engineBEsc(e.note||'(no note)')+'</div><div style="font-size:11px;color:rgba(255,255,255,.5);">'+engineBEsc(engineBPlaceName(e.place_id))+'</div></div>';
+                html+='<button data-eb-bridge="'+engineBEsc(e.id)+'" '+(saved?'disabled':'')+' onclick="engineBAddToFilmRoll('+JSON.stringify(e.id)+')" class="secondary" style="white-space:nowrap;">'+(saved?'Saved to Film Roll':'Add to my Film Roll Map')+'</button>';
+                html+='</div>';
+              });
+              html+='</div>';
+            }
+            if(_ebCrowns&&_ebCrowns.length){
+              html+='<div style="margin-top:12px;padding-top:12px;border-top:1px solid rgba(255,255,255,.08);">';
+              html+='<div style="font-size:11px;text-transform:uppercase;letter-spacing:.15em;color:rgba(255,255,255,.45);font-weight:800;margin-bottom:6px;">Crowns</div>';
+              _ebCrowns.forEach(function(c){
+                var label=c.crown_type==='keeper_of_central'?'👑 Keeper of Central':('👑 '+engineBPlaceName(c.place_id));
+                html+='<div style="display:flex;justify-content:space-between;font-size:12px;color:#fff;padding:3px 0;"><span>'+engineBEsc(label)+'</span><strong>'+engineBEsc(c.score)+' pts</strong></div>';
+              });
+              html+='</div>';
+            }
+            html+='<div style="margin-top:12px;padding-top:12px;border-top:1px solid rgba(255,255,255,.08);">';
+            html+='<div style="font-size:11px;text-transform:uppercase;letter-spacing:.15em;color:rgba(255,255,255,.45);font-weight:800;margin-bottom:6px;">Season standings</div>';
+            var standings=(_ebStandings||[]).slice(0,10);
+            if(!standings.length){html+='<div style="font-size:12px;color:rgba(255,255,255,.5);">No standings yet.</div>';}
+            standings.forEach(function(s,i){
+              html+='<div style="display:flex;justify-content:space-between;align-items:center;padding:4px 0;font-size:12px;color:#fff;">';
+              html+='<span>#'+(i+1)+' · '+(s.user_id===myUid()?'You':engineBEsc(String(s.user_id||'').slice(0,8)+'…'))+'</span>';
+              html+='<strong>'+parseFloat(s.total_points||0).toFixed(2)+' pts</strong>';
+              html+='</div>';
+            });
+            if(_ebMyPointsVal)html+='<div style="font-size:12px;color:#86efac;margin-top:8px;">Your private season total: <strong>'+parseFloat(_ebMyPointsVal.total_points||0).toFixed(2)+' pts</strong> (only you can see this)</div>';
+            if(engineBWrapEligible(_ebSeason))html+='<button onclick="openWrapCard()" class="primary" style="width:100%;padding:12px 16px;border-radius:12px;cursor:pointer;font-weight:700;margin-top:14px;">Generate My Season 1 Wrap</button>';
+            html+='</div></div>';
+            if(cb)cb(html);
+          };
+          var checkNext=function(){
+            if(checkIdx>=_ebRevealMyEntries.length){finish();return;}
+            var ent=_ebRevealMyEntries[checkIdx++];
+            try{
+              if(window.EtieCloud&&window.EtieCloud.engineBFindFilmRollCopy){
+                window.EtieCloud.engineBFindFilmRollCopy(ent.created_at,function(existing){
+                  if(existing)copiedById[ent.id]=true;
+                  checkNext();
+                });
+              }else checkNext();
+            }catch(e){checkNext();}
+          };
+          checkNext();
         });
-      }
-      // Crowns
-      if(_ebCrowns&&_ebCrowns.length){
-        html+='<div style="margin-top:12px;padding-top:12px;border-top:1px solid rgba(255,255,255,.08);">';
-        html+='<div style="font-size:11px;text-transform:uppercase;letter-spacing:.15em;color:rgba(255,255,255,.45);font-weight:800;margin-bottom:6px;">Crowns</div>';
-        _ebCrowns.forEach(function(c){
-          var label=c.crown_type==='keeper_of_central'?'👑 Keeper of Central':('👑 '+engineBPlaceName(c.place_id));
-          html+='<div style="display:flex;justify-content:space-between;font-size:12px;color:#fff;padding:3px 0;"><span>'+engineBEsc(label)+'</span><strong>'+engineBEsc(c.score)+' pts</strong></div>';
-        });
-        html+='</div>';
-      }
-      // Standings + my points
-      html+='<div style="margin-top:12px;padding-top:12px;border-top:1px solid rgba(255,255,255,.08);">';
-      html+='<div style="font-size:11px;text-transform:uppercase;letter-spacing:.15em;color:rgba(255,255,255,.45);font-weight:800;margin-bottom:6px;">Season standings</div>';
-      var standings=(_ebStandings||[]).slice(0,10);
-      if(!standings.length){html+='<div style="font-size:12px;color:rgba(255,255,255,.5);">No standings yet.</div>';}
-      standings.forEach(function(s,i){
-        html+='<div style="display:flex;justify-content:space-between;align-items:center;padding:4px 0;font-size:12px;color:#fff;">';
-        html+='<span>#'+(i+1)+' · '+(s.user_id===myUid()?'You':engineBEsc(String(s.user_id||'').slice(0,8)+'…'))+'</span>';
-        html+='<strong>'+parseFloat(s.total_points||0).toFixed(2)+' pts</strong>';
-        html+='</div>';
       });
-      if(_ebMyPointsVal)html+='<div style="font-size:12px;color:#86efac;margin-top:8px;">Your private season total: <strong>'+parseFloat(_ebMyPointsVal.total_points||0).toFixed(2)+' pts</strong> (only you can see this)</div>';
-      html+='</div></div>';
-      if(cb)cb(html);
     });
   }catch(e){if(cb)cb('<div class="muted small">Error loading reveal.</div>');}
+}
+
+// ===== Engine B: Wrap card, Film Roll bridge, Admin featured editor =====
+function engineBWrapEligible(season){
+  try{
+    if(season&&season.status==='completed')return true;
+    return Date.now()>=new Date('2027-02-03T18:00:00+08:00').getTime();
+  }catch(e){return false;}
+}
+function engineBMyDisplayName(){
+  try{
+    var n=(ETIE.traveller&&ETIE.traveller.nickname)||(ETIE.local&&ETIE.local.displayName)||'';
+    n=String(n).trim();
+    return n||'Member';
+  }catch(e){return 'Member';}
+}
+function engineBStampColor(id){
+  var map={bad_decision:'#FF3B5C',early_birdy:'#A78BFA',early_hours:'#38BDF8',lunch:'#FACC15',cuppa:'#C084FC',happy_hour:'#FB923C',spoons:'#F43F9E'};
+  return map[id]||'#38BDF8';
+}
+function engineBTopVibe(memories){
+  try{
+    var counts={},best=null,bestN=0;
+    (memories||[]).forEach(function(m){
+      var id=m&&m.time_stamp_id;if(!id)return;
+      counts[id]=(counts[id]||0)+1;
+      if(counts[id]>bestN){bestN=counts[id];best=id;}
+    });
+    return best;
+  }catch(e){return null;}
+}
+function engineBHexRgba(hex,a){
+  try{
+    var h=String(hex||'#38BDF8').replace('#','');
+    var r=parseInt(h.slice(0,2),16),g=parseInt(h.slice(2,4),16),b=parseInt(h.slice(4,6),16);
+    return 'rgba('+r+','+g+','+b+','+a+')';
+  }catch(e){return 'rgba(56,189,248,'+a+')';}
+}
+function wrapFitText(ctx,text,maxW){
+  text=String(text==null?'':text);
+  if(ctx.measureText(text).width<=maxW)return text;
+  var ell='…';
+  while(text.length>1&&ctx.measureText(text+ell).width>maxW)text=text.slice(0,-1);
+  return text+ell;
+}
+function wrapCover(ctx,img,x,y,w,h){
+  var vr=w/h,ir=img.width/img.height,sw,sh,sx,sy;
+  if(ir>vr){sh=img.height;sw=sh*vr;sx=(img.width-sw)/2;sy=0;}
+  else{sw=img.width;sh=sw/vr;sx=0;sy=(img.height-sh)/2;}
+  ctx.drawImage(img,sx,sy,sw,sh,x,y,w,h);
+}
+function drawWrapCard(ctx,st){
+  try{
+    var W=1080,H=1920;
+    ctx.fillStyle='#0D0D12';ctx.fillRect(0,0,W,H);
+    var glow=ctx.createRadialGradient(540,520,80,540,520,760);
+    glow.addColorStop(0,engineBHexRgba(st.vibeColor,0.12));
+    glow.addColorStop(1,engineBHexRgba(st.vibeColor,0));
+    ctx.fillStyle=glow;ctx.fillRect(0,0,W,H);
+    ctx.textAlign='center';
+    try{ctx.letterSpacing='8px';}catch(e){}
+    ctx.fillStyle='#9aa0b4';ctx.font='600 34px system-ui, sans-serif';
+    ctx.fillText('ETIE · SEASON 1 · CENTRAL',540,118);
+    try{ctx.letterSpacing='4px';}catch(e){}
+    ctx.font='400 28px system-ui, sans-serif';ctx.fillStyle='#6b7280';
+    ctx.fillText('FEB 2027',540,166);
+    try{ctx.letterSpacing='0px';}catch(e){}
+    ctx.fillStyle='#ffffff';ctx.font='800 64px system-ui, sans-serif';
+    ctx.fillText(wrapFitText(ctx,'@'+st.handle,920),540,252);
+    if(st.crownBadge){
+      ctx.fillStyle=st.vibeColor;ctx.font='700 32px system-ui, sans-serif';
+      ctx.fillText(st.crownBadge,540,306);
+    }
+
+    // Contact sheet (center 50%)
+    var photos=st.photos||[];
+    var drawCell=function(img,note,x,y,w,h,captionH){
+      ctx.save();
+      ctx.beginPath();ctx.rect(x,y,w,h);ctx.clip();
+      if(img&&!st.textOnly){
+        wrapCover(ctx,img,x,y,w,h);
+      }else{
+        ctx.fillStyle='#17171f';ctx.fillRect(x,y,w,h);
+        ctx.fillStyle=engineBHexRgba(st.vibeColor,0.35);
+        for(var dy=y+18;dy<y+h-10;dy+=26){for(var dx=x+18;dx<x+w-10;dx+=26){ctx.beginPath();ctx.arc(dx,dy,2.2,0,Math.PI*2);ctx.fill();}}
+      }
+      ctx.fillStyle='rgba(13,13,18,.72)';ctx.fillRect(x,y+h-captionH,w,captionH);
+      ctx.strokeStyle=st.vibeColor;ctx.lineWidth=6;ctx.strokeRect(x+3,y+3,w-6,h-6);
+      ctx.fillStyle='#d8dbe3';ctx.font='26px ui-monospace, Menlo, Consolas, monospace';
+      ctx.fillText(wrapFitText(ctx,note||'',w-28),x+w/2,y+h-captionH/2+9);
+      ctx.restore();
+    };
+    if(!photos.length){
+      ctx.fillStyle='#17171f';ctx.fillRect(90,360,900,960);
+      ctx.strokeStyle=st.vibeColor;ctx.lineWidth=6;ctx.strokeRect(93,363,894,954);
+      ctx.fillStyle='#9aa0b4';ctx.font='400 36px system-ui, sans-serif';
+      ctx.fillText('No moments logged — yet.',540,850);
+    }else if(photos.length===1){
+      drawCell(photos[0].img,photos[0].note,190,470,700,700,64);
+    }else if(photos.length===2){
+      drawCell(photos[0].img,photos[0].note,90,500,436,640,64);
+      drawCell(photos[1].img,photos[1].note,554,500,436,640,64);
+    }else if(photos.length===3){
+      drawCell(photos[0].img,photos[0].note,90,380,436,430,60);
+      drawCell(photos[1].img,photos[1].note,554,380,436,430,60);
+      drawCell(photos[2].img,photos[2].note,260,838,560,430,60);
+    }else{
+      drawCell(photos[0].img,photos[0].note,90,360,436,452,64);
+      drawCell(photos[1].img,photos[1].note,554,360,436,452,64);
+      drawCell(photos[2].img,photos[2].note,90,840,436,452,64);
+      drawCell(photos[3].img,photos[3].note,554,840,436,452,64);
+    }
+
+    // Editable quote area
+    ctx.fillStyle='rgba(255,255,255,.92)';
+    ctx.font='italic 600 44px Georgia, serif';
+    var quote=String(st.quote||'').trim();
+    if(!quote){
+      ctx.fillStyle='rgba(255,255,255,.35)';
+      ctx.fillText('Add a caption for the card...',540,1455);
+    }else{
+      var words=quote.split(/\s+/),lines=[],line='';
+      words.forEach(function(wd){
+        var test=line?line+' '+wd:wd;
+        if(ctx.measureText(test).width>880&&line){lines.push(line);line=wd;}else line=test;
+      });
+      if(line)lines.push(line);
+      lines.slice(0,3).forEach(function(ln,i){ctx.fillText(wrapFitText(ctx,ln,880),540,1420+i*58);});
+    }
+
+    // Footer
+    ctx.strokeStyle='rgba(255,255,255,.25)';ctx.lineWidth=2;
+    ctx.beginPath();ctx.moveTo(90,1650);ctx.lineTo(990,1650);ctx.stroke();
+    ctx.fillStyle='#8a8fa3';ctx.font='600 28px system-ui, sans-serif';
+    ctx.fillText('SPOTS',270,1715);ctx.fillText('TOTAL PTS',540,1715);ctx.fillText('TOP VIBE',810,1715);
+    ctx.fillStyle='#ffffff';ctx.font='800 46px system-ui, sans-serif';
+    ctx.fillText(String(st.spots)+' / 7',270,1785);
+    var ptsTxt=parseFloat(st.totalPoints||0).toFixed(2).replace(/\.?0+$/,'');
+    ctx.fillText(ptsTxt,540,1785);
+    var vibeTxt=st.topVibeLabel||'—';
+    var vibeSize=46;
+    ctx.font='800 '+vibeSize+'px system-ui, sans-serif';
+    while(ctx.measureText(vibeTxt).width>300&&vibeSize>24){vibeSize-=2;ctx.font='800 '+vibeSize+'px system-ui, sans-serif';}
+    ctx.fillText(vibeTxt,810,1785);
+    ctx.fillStyle='#5b6070';ctx.font='400 24px system-ui, sans-serif';
+    ctx.fillText('etie · central hk',540,1880);
+  }catch(e){console.error('drawWrapCard',e);}
+}
+
+function wrapDownloadBlob(blob){
+  try{
+    var url=URL.createObjectURL(blob);
+    var a=document.createElement('a');
+    a.href=url;a.download='etie-season1-wrap.png';
+    document.body.appendChild(a);a.click();a.remove();
+    setTimeout(function(){try{URL.revokeObjectURL(url);}catch(e){}},2000);
+  }catch(e){}
+}
+function wrapExport(){
+  try{
+    var canvas=document.getElementById('wrapCanvas');
+    var st=window._wrapState;
+    if(!canvas||!st)return;
+    var doExport=function(){
+      var done=function(blob){
+        if(!blob)return;
+        try{
+          var file=new File([blob],'etie-season1-wrap.png',{type:'image/png'});
+          if(navigator.canShare&&navigator.canShare({files:[file]})){
+            navigator.share({files:[file],title:'ETIE Season 1 Wrap'}).catch(function(e){
+              if(e&&e.name==='AbortError')return;
+              wrapDownloadBlob(blob);
+            });
+            return;
+          }
+        }catch(e){}
+        wrapDownloadBlob(blob);
+      };
+      try{
+        canvas.toBlob(done,'image/png');
+      }catch(e){
+        // Tainted canvas (CORS): redraw text-only and export that instead
+        st.textOnly=true;
+        drawWrapCard(canvas.getContext('2d'),st);
+        canvas.toBlob(done,'image/png');
+      }
+    };
+    doExport();
+  }catch(e){toast('Export failed — try Download.');}
+}
+
+function openWrapCard(){
+  try{
+    if(!window.EtieCloud){toast('Cloud not ready.');return;}
+    if(!myUid()){toast('Sign in first.');return;}
+    var proceed=function(season){
+      if(!season||!engineBWrapEligible(season)){toast('Wrap unlocks after the final reveal — Wed 3 Feb 2027, 18:00 HKT.');return;}
+      engineBFetchMyEntries(season.id,function(myEntries){
+        engineBFetchStandings(season.id,function(standings){
+          engineBFetchCrowns(season.id,function(crowns){
+            var memories=[];
+            var build=function(){
+              var mine=(standings||[]).find(function(s){return s.user_id===myUid();})||{};
+              var myCrowns=(crowns||[]).filter(function(c){return c.user_id===myUid();});
+              var keeper=myCrowns.some(function(c){return c.crown_type==='keeper_of_central';});
+              var placeCrowns=myCrowns.filter(function(c){return c.crown_type==='place_crown';});
+              var vibeId=engineBTopVibe(memories);
+              var stamp=(window.ETIE_TIME_STAMPS&&ETIE_TIME_STAMPS.byId)?ETIE_TIME_STAMPS.byId(vibeId):null;
+              var spotsSet={};
+              (myEntries||[]).forEach(function(e){if(e.place_id)spotsSet[e.place_id]=1;});
+              var st={
+                quote:'',
+                vibeId:vibeId,
+                vibeColor:engineBStampColor(vibeId),
+                topVibeLabel:keeper?'Keeper of Central':(stamp?stamp.short:'—'),
+                spots:Object.keys(spotsSet).length,
+                totalPoints:mine.total_points||0,
+                handle:String(engineBMyDisplayName()).replace(/\s+/g,'_'),
+                crownBadge:keeper?'♛ KEEPER OF CENTRAL':(placeCrowns.length?('♛ PLACE CROWN ×'+placeCrowns.length):''),
+                photos:[],
+                textOnly:false
+              };
+              var photoEntries=(myEntries||[]).filter(function(e){return e.photo_path;}).slice(-4);
+              var paths=photoEntries.map(function(e){return e.photo_path;});
+              var showModal=function(urlByPath){
+                urlByPath=urlByPath||{};
+                var loaded=0;
+                var finish=function(){
+                  st.photos=photoEntries.map(function(e,i){
+                    return {img:(st._imgs&&st._imgs[i])||null,note:e.note||''};
+                  });
+                  var old=document.getElementById('wrapModal');if(old)old.remove();
+                  var m=document.createElement('div');
+                  m.id='wrapModal';
+                  m.className='chat-overlay';
+                  m.style.cssText='position:fixed;inset:0;z-index:2147483647;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.82);overflow-y:auto;padding:16px;';
+                  m.onclick=function(ev){if(ev.target===m)m.remove();};
+                  m.innerHTML=''
+                    +'<div style="width:min(420px,94vw);color:#fff;text-align:center;">'
+                    +'<canvas id="wrapCanvas" width="1080" height="1920" style="width:min(340px,86vw);height:auto;border-radius:14px;box-shadow:0 20px 60px rgba(0,0,0,.6);background:#0D0D12;"></canvas>'
+                    +'<input id="wrapQuoteInput" maxlength="60" placeholder="Add a caption for the card..." style="width:100%;margin-top:12px;padding:11px 12px;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.15);border-radius:10px;color:#fff;font-size:14px;">'
+                    +'<div style="display:flex;gap:8px;margin-top:10px;">'
+                    +'<button class="primary" onclick="wrapExport()" style="flex:1;padding:12px;border-radius:12px;font-weight:700;cursor:pointer;">Share / Download PNG</button>'
+                    +'<button class="secondary" onclick="document.getElementById(\'wrapModal\').remove()" style="padding:12px 16px;border-radius:12px;cursor:pointer;">Close</button>'
+                    +'</div></div>';
+                  document.body.appendChild(m);
+                  window._wrapState=st;
+                  var canvas=document.getElementById('wrapCanvas');
+                  drawWrapCard(canvas.getContext('2d'),st);
+                  var qi=document.getElementById('wrapQuoteInput');
+                  qi.addEventListener('input',function(){
+                    st.quote=qi.value;
+                    try{drawWrapCard(canvas.getContext('2d'),st);}catch(e){}
+                  });
+                };
+                if(!photoEntries.length){st._imgs=[];finish();return;}
+                st._imgs=new Array(photoEntries.length).fill(null);
+                if(!paths.length){finish();return;}
+                engineBPhotoUrls(paths,function(urlByPath2){
+                  var seen=0;
+                  photoEntries.forEach(function(e,i){
+                    var src=urlByPath2&&urlByPath2[e.photo_path];
+                    var called=false;
+                    var oneDone=function(){if(called)return;called=true;seen++;if(seen>=photoEntries.length)finish();};
+                    if(!src){oneDone();return;}
+                    var img=new Image();
+                    img.crossOrigin='anonymous';
+                    img.onload=function(){st._imgs[i]=img;oneDone();};
+                    img.onerror=function(){oneDone();};
+                    img.src=src;
+                    // Safety timeout so a hung image cannot block the card
+                    setTimeout(oneDone,6000);
+                  });
+                  if(!photoEntries.length)finish();
+                });
+              };
+              engineBPhotoUrls(photoEntries.map(function(e){return e.photo_path;}),showModal);
+            };
+            try{
+              if(window.EtieCloud.fetchMyMemoriesAll){
+                window.EtieCloud.fetchMyMemoriesAll(function(rows){memories=rows||[];build();});
+              }else build();
+            }catch(e){build();}
+          });
+        });
+      });
+    };
+    if(_ebSeason&&engineBWrapEligible(_ebSeason))proceed(_ebSeason);
+    else{
+      engineBFetchSeasons(function(seasons){
+        var s=(seasons||[]).find(function(x){return x.name&&x.name.indexOf('Season 1')===0;})
+            ||(seasons||[]).find(function(x){return x.status==='completed';})
+            ||(seasons||[])[0]||_ebSeason||null;
+        proceed(s);
+      });
+    }
+  }catch(e){toast('Wrap failed to load.');}
+}
+
+function engineBAddToFilmRoll(entryId){
+  try{
+    var entry=(_ebRevealMyEntries||[]).find(function(e){return e.id===entryId;});
+    if(!entry){toast('Entry not found.');return;}
+    var btn=document.querySelector('[data-eb-bridge="'+entryId+'"]');
+    var setBtn=function(txt,disabled){try{if(btn){btn.disabled=!!disabled;btn.textContent=txt;}}catch(e){}};
+    setBtn('Copying…',true);
+    var fail=function(msg){setBtn('Add to my Film Roll Map',false);toast(msg||'Copy failed — try again.');};
+    if(!window.EtieCloud||!window.EtieCloud.engineBFindFilmRollCopy){fail('Cloud not ready.');return;}
+    window.EtieCloud.engineBFindFilmRollCopy(entry.created_at,function(existing){
+      if(existing){setBtn('Saved to Film Roll',true);toast('Already in your Film Roll.');return;}
+      engineBPhotoUrls([entry.photo_path],function(urls){
+        var url=urls&&urls[entry.photo_path];
+        if(!url){fail('Photo link unavailable.');return;}
+        fetch(url).then(function(r){
+          if(!r.ok)throw new Error('fetch failed');
+          return r.blob();
+        }).then(function(blob){
+          var file=new File([blob],'engine-b-entry.jpg',{type:blob.type||'image/jpeg'});
+          return window.EtieCloud.uploadPhoto(file,'ebridge');
+        }).then(function(photoUrl){
+          var row={
+            hook_id:null,
+            user_id:myUid(),
+            nickname:engineBMyDisplayName(),
+            photo_url:String(photoUrl||'').slice(0,500),
+            activity:'Engine B',
+            title:String(entry.note||'').slice(0,120),
+            location:engineBPlaceName(entry.place_id),
+            lat:entry.lat,lng:entry.lng,
+            taken_at:entry.created_at,
+            taken_at_source:'upload',
+            taken_at_offset_minutes:null,
+            time_stamp_id:(window.ETIE_TIME_STAMPS?ETIE_TIME_STAMPS.stampIdFor(entry.created_at):null),
+            district_name:null,
+            is_sealed:false,
+            unlocks_at:null,
+            is_live_verified:false,
+            tagged_user_id:null,
+            tagged_nickname:null,
+            status:'confirmed',
+            handshake_note:null,
+            confirmed_at:null,
+            visibility:'tagged'
+          };
+          window.EtieCloud.engineBInsertFilmRoll(row,function(ok,data){
+            if(ok){setBtn('Saved to Film Roll',true);toast('Saved to your Film Roll Map.');}
+            else fail('Save failed: '+data);
+          });
+        }).catch(function(){fail('Copy failed — try again.');});
+      });
+    });
+  }catch(e){toast('Copy failed — try again.');}
+}
+
+function openEngineBAdminModal(){
+  try{
+    if(!isEtieAdmin()){toast('Admins only.');return;}
+    if(!_ebSeasonId){toast('Open Turf first to load the season.');return;}
+    var places=(_ebPlaces&&_ebPlaces.length)?_ebPlaces:(window.ETIE_ENGINE_B_PLACES||[]);
+    var cats=['food_drink','social','culture_exhibitions','architecture_design','events_performances','local_discoveries','personal_experiences'];
+    var cur={exceptional:null,rare:null,uncommon:null};
+    (_ebRarityProfiles||[]).forEach(function(p){if(cur[p.rarity])cur[p.rarity]=p;});
+    var placeOpts=function(sel){
+      var h='';
+      places.forEach(function(p){
+        var id=p.id||p.slug;
+        h+='<option value="'+engineBEsc(id)+'"'+(sel===id?' selected':'')+'>'+engineBEsc(p.name_en||p.name||id)+'</option>';
+      });
+      return h;
+    };
+    var catOpts=function(sel){
+      var h='';
+      cats.forEach(function(c){h+='<option value="'+c+'"'+(sel===c?' selected':'')+'>'+engineBEsc(c.replace(/_/g,' '))+'</option>';});
+      return h;
+    };
+    var rowHtml=function(tier,label){
+      var c=cur[tier]||{};
+      return '<div style="display:flex;gap:8px;align-items:flex-end;margin-bottom:10px;">'
+        +'<div style="flex:1;min-width:0;"><label style="display:block;font-size:11px;color:rgba(255,255,255,.6);margin-bottom:4px;">'+label+'</label>'
+        +'<select id="ebAdmin-'+tier+'-place" onchange="engineBAdminPreview()" style="width:100%;padding:9px;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.12);border-radius:8px;color:#fff;">'+placeOpts(c.place_id)+'</select></div>'
+        +'<div style="flex:1;min-width:0;"><label style="display:block;font-size:11px;color:rgba(255,255,255,.6);margin-bottom:4px;">&nbsp;</label>'
+        +'<select id="ebAdmin-'+tier+'-cat" onchange="engineBAdminPreview()" style="width:100%;padding:9px;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.12);border-radius:8px;color:#fff;">'+catOpts(c.category)+'</select></div>'
+        +'<div id="ebAdmin-'+tier+'-prev" style="flex:0 0 auto;font-size:11px;color:#fbbf24;padding-bottom:10px;min-width:64px;text-align:right;"></div>'
+        +'</div>';
+    };
+    var wk=engineBCurrentWeekPick();
+    var warn=(wk&&(wk.status==='entries_open'||wk.status==='voting'))
+      ?'<div style="background:rgba(251,191,36,.12);border:1px solid rgba(251,191,36,.4);color:#fbbf24;border-radius:10px;padding:10px 12px;font-size:12px;margin-bottom:12px;">A week is currently '+engineBEsc(wk.status)+' — changing featured spots now affects new submissions only.</div>':'';
+    var old=document.getElementById('engineBAdminModal');if(old)old.remove();
+    var m=document.createElement('div');
+    m.id='engineBAdminModal';
+    m.className='chat-overlay';
+    m.style.cssText='position:fixed;inset:0;z-index:2147483647;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.75);';
+    m.onclick=function(e){if(e.target===m)m.remove();};
+    m.innerHTML=''
+      +'<div style="width:min(520px,94vw);max-height:92vh;overflow-y:auto;background:#14101c;border:1px solid rgba(255,255,255,.12);border-radius:20px;color:#fff;padding:24px;position:relative;">'
+      +'<button onclick="document.getElementById(\'engineBAdminModal\').remove()" style="position:absolute;top:12px;right:12px;padding:6px 10px;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.16);border-radius:8px;color:rgba(255,255,255,.7);cursor:pointer;font-size:14px;" aria-label="Close">✕</button>'
+      +'<div style="font-size:11px;text-transform:uppercase;letter-spacing:.18em;color:#fb7185;font-weight:800;margin-bottom:10px;">Admin — Featured Spots</div>'
+      +warn
+      +rowHtml('exceptional','Exceptional')
+      +rowHtml('rare','Rare')
+      +rowHtml('uncommon','Uncommon')
+      +'<div style="margin-bottom:12px;"><label style="display:block;font-size:12px;color:rgba(255,255,255,.7);margin-bottom:6px;">Reason (optional)</label><input id="ebAdminReason" maxlength="120" placeholder="Weekly featured rotation" style="width:100%;padding:10px;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.12);border-radius:8px;color:#fff;"></div>'
+      +'<div id="ebAdminStatus" style="font-size:11px;color:rgba(255,255,255,.55);margin-bottom:10px;"></div>'
+      +'<button id="ebAdminApply" class="primary" onclick="engineBAdminApply()" style="width:100%;padding:12px;border-radius:12px;font-weight:700;cursor:pointer;">Apply Featured Spots</button>'
+      +'</div>';
+    document.body.appendChild(m);
+    try{engineBAdminPreview();}catch(e){}
+  }catch(e){toast('Admin editor failed to open.');}
+}
+function engineBAdminPlaceD(placeId){
+  try{
+    var p=(_ebPlaces||[]).find(function(x){return x.id===placeId;});
+    return p?Number(p.difficulty_multiplier||1):1;
+  }catch(e){return 1;}
+}
+function engineBAdminPreview(){
+  try{
+    var tiers=[['exceptional',1],['rare',0.5],['uncommon',0.25]];
+    tiers.forEach(function(t){
+      var sel=document.getElementById('ebAdmin-'+t[0]+'-place');
+      var out=document.getElementById('ebAdmin-'+t[0]+'-prev');
+      if(!sel||!out)return;
+      var pts=parseFloat((t[1]*engineBAdminPlaceD(sel.value)*2).toFixed(1));
+      out.textContent='+'+pts+' pts';
+    });
+  }catch(e){}
+}
+function engineBAdminApply(){
+  try{
+    var statusEl=document.getElementById('ebAdminStatus');
+    var get=function(id){var el=document.getElementById(id);return el?el.value:'';};
+    var args={
+      seasonId:_ebSeasonId,
+      exceptionalPlace:get('ebAdmin-exceptional-place'), exceptionalCat:get('ebAdmin-exceptional-cat'),
+      rarePlace:get('ebAdmin-rare-place'), rareCat:get('ebAdmin-rare-cat'),
+      uncommonPlace:get('ebAdmin-uncommon-place'), uncommonCat:get('ebAdmin-uncommon-cat'),
+      reason:get('ebAdminReason')||'Weekly featured rotation'
+    };
+    var pairs=[args.exceptionalPlace+'|'+args.exceptionalCat,args.rarePlace+'|'+args.rareCat,args.uncommonPlace+'|'+args.uncommonCat];
+    var uniq={};pairs.forEach(function(p){uniq[p]=1;});
+    if(Object.keys(uniq).length!==3){statusEl.textContent='Pick three different place + category spots.';return;}
+    var btn=document.getElementById('ebAdminApply');
+    if(btn)btn.disabled=true;
+    statusEl.textContent='Applying…';
+    engineBSetFeaturedSpots(args,function(ok,data){
+      if(btn)btn.disabled=false;
+      if(ok){
+        toast('Featured spots updated.');
+        var mm=document.getElementById('engineBAdminModal');if(mm)mm.remove();
+        renderEngineBScreen();
+      }else{
+        statusEl.textContent='Apply failed: '+data;
+      }
+    });
+  }catch(e){toast('Apply failed.');}
 }
 
 // ---- My Footprint (Stage 3): mist + lantern glow, inside Memories mode ----

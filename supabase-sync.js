@@ -2501,6 +2501,14 @@ function fetchChallengeReports(cb){
       }).catch(function(){cb([]);});
     }catch(e){try{cb([]);}catch(_){}}
   }
+  function engineBFetchAllScores(seasonId,cb){
+    try{
+      if(!client||!session||typeof cb!=='function'){if(cb)cb([]);return;}
+      client.from('engine_b_weekly_scores').select('place_id,user_id,total').eq('season_id',seasonId).then(function(r){
+        try{cb(r&&!r.error?(r.data||[]):[]);}catch(e){cb([]);}
+      }).catch(function(){cb([]);});
+    }catch(e){try{cb([]);}catch(_){}}
+  }
   function engineBFetchMyEntries(seasonId,cb){
     try{
       if(!client||!session||typeof cb!=='function'){if(cb)cb([]);return;}
@@ -2589,7 +2597,7 @@ function fetchChallengeReports(cb){
     engineBFetchMyLobby:engineBFetchMyLobby, engineBFetchMyVotes:engineBFetchMyVotes, engineBFetchMyEntry:engineBFetchMyEntry, engineBFetchCrowns:engineBFetchCrowns,
     engineBFetchPublicEntries:engineBFetchPublicEntries, engineBFetchPlaces:engineBFetchPlaces,
     engineBFetchPlaceReveals:engineBFetchPlaceReveals, engineBFetchStandings:engineBFetchStandings, engineBUploadPhoto:engineBUploadPhoto, engineBPhotoUrls:engineBPhotoUrls,
-    engineBFetchRarityProfiles:engineBFetchRarityProfiles, engineBFetchEntryCounts:engineBFetchEntryCounts, engineBFetchScores:engineBFetchScores,
+    engineBFetchRarityProfiles:engineBFetchRarityProfiles, engineBFetchEntryCounts:engineBFetchEntryCounts, engineBFetchScores:engineBFetchScores, engineBFetchAllScores:engineBFetchAllScores,
     engineBFetchMyEntries:engineBFetchMyEntries, engineBSetFeaturedSpots:engineBSetFeaturedSpots,
     engineBFindFilmRollCopy:engineBFindFilmRollCopy, engineBInsertFilmRoll:engineBInsertFilmRoll,
     getClient:function(){return client;}, getSession:function(){return session;}, isSharedOn:isSharedOn

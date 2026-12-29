@@ -688,7 +688,7 @@ function showAlbany303(){
       try{
         if(!_map)return;
         var padRight=(window.innerWidth>760)?512:0;
-        _map.flyTo({center:[ALBANY_LNG,ALBANY_LAT],zoom:14,duration:2200,padding:{right:padRight}});
+        _map.flyTo({center:[ALBANY_LNG,ALBANY_LAT],zoom:14,duration:(engineBReduceMotion()?0:2200),padding:{right:padRight}});
       }catch(e){}
     },60);
   }catch(e){console.error('showAlbany303 error:',e);}
@@ -705,7 +705,7 @@ function albanyFrictionContinue(){
     try{var mapEl=document.getElementById('map');if(mapEl)mapEl.style.pointerEvents='';}catch(e){}
     // Fly back to the user's anchor location (old button behaviour),
     // now visible because the panel is closed.
-    try{if(_map){var a=getAnchor();_map.flyTo({center:[a.lng,a.lat],zoom:13,duration:1800});}}catch(e){}
+    try{if(_map){var a=getAnchor();_map.flyTo({center:[a.lng,a.lat],zoom:13,duration:(engineBReduceMotion()?0:1800)});}}catch(e){}
     // Restore the home-anchor bounds after the flight back lands.
     setTimeout(function(){try{if(_map)_map.setMaxBounds(anchorBounds(getAnchor()));}catch(e){}},2000);
     var st=''; try{st=gateState();}catch(e){}
@@ -744,7 +744,7 @@ function completeOnboarding(){
     }
     var anchor=getAnchor();
     if(_map){
-      try{_map.flyTo({center:[anchor.lng,anchor.lat],zoom:13,duration:3000});}catch(e){}
+      try{_map.flyTo({center:[anchor.lng,anchor.lat],zoom:13,duration:(engineBReduceMotion()?0:3000)});}catch(e){}
     }
     try{refreshGate();}catch(e){}
     toast('Welcome to ETIE!');
@@ -807,7 +807,7 @@ function showScreen(id){
     // Disable map pointer events when a panel is open so map doesn't block
     var mapEl=document.getElementById('map');
     if(mapEl){
-      if(id==='map'){mapEl.style.pointerEvents='';}
+      if(id==='map'||id==='engine-b'){mapEl.style.pointerEvents='';}
       else{mapEl.style.pointerEvents='none';}
     }
     if(id==='albany'){try{renderAlbany303Screen();}catch(e){}}
@@ -5859,7 +5859,7 @@ function setMapMode(mode){
       renderMapFilter();
     }
     applyMapMode();
-    toast(_mapMode==='engine-b'?'🏁 Engine B — Central territory competition.':_mapMode==='memories'?'📸 Memories — everywhere you have actually been.':'🪝 Hooks — people going out.');
+    toast(_mapMode==='engine-b'?'🏁 Turf — Central territory competition.':_mapMode==='memories'?'📸 Memories — everywhere you have actually been.':'🪝 Hooks — people going out.');
   }catch(e){}
 }
 function applyMapMode(){
@@ -5902,6 +5902,7 @@ function clearHookPins(){
 }
 
 var _ebCrownMarkers=[];
+var _ebTerritoryGen=0;
 function clearEngineBTerritories(){
   try{
     _engineBTerritoryLayers.forEach(function(id){
@@ -5942,14 +5943,17 @@ function placeColorFor(place){
 function renderEngineBTerritories(){
   try{
     if(!window.maplibregl||!_map)return;
+    var _gen=++_ebTerritoryGen;
     clearEngineBTerritories();
-    var draw=function(holderByPlace,nameByUser){
+    var draw=function(holderByPlace,stateByPlace,nameByUser){
+      if(_gen!==_ebTerritoryGen)return; // superseded by a newer render
       var places=window.ETIE_ENGINE_B_PLACES||[];
       places.forEach(function(place){
         if(!place||!place.is_active)return;
         var layerId='eb-territory-'+place.id;
         var sourceId='eb-territory-source-'+place.id;
         var holder=holderByPlace[place.id]||null;
+        var _state=holder?((stateByPlace&&stateByPlace[place.id])||'led'):'unclaimed';
         var color=holder?engineBAccentFor(holder.user_id):'#64748B';
         if(holder)_engineBPlaceColors[place.id]=color;else delete _engineBPlaceColors[place.id];
         if(_map.getLayer(layerId+'-fill'))_map.removeLayer(layerId+'-fill');
@@ -5962,7 +5966,7 @@ function renderEngineBTerritories(){
           source:sourceId,
           paint:{
             'fill-color':color,
-            'fill-opacity':holder?0.10:0,
+            'fill-opacity':!holder?0:(_state==='contested'?0.06:0.10),
             'fill-antialias':true
           }
         });
@@ -5971,7 +5975,7 @@ function renderEngineBTerritories(){
           'line-width':holder?2:1.5,
           'line-opacity':holder?1:0.35
         };
-        if(!holder)linePaint['line-dasharray']=[2,1.5];
+        if(!holder||_state==='contested')linePaint['line-dasharray']=[2,1.5];
         _map.addLayer({
           id:layerId+'-line',
           type:'line',
@@ -6006,7 +6010,7 @@ function renderEngineBTerritories(){
         if(!bounds.isEmpty())_map.fitBounds(bounds,{padding:60,maxZoom:15,duration:1000});
       }catch(e){}
     };
-    var drawUnclaimed=function(){draw({},{});};
+    var drawUnclaimed=function(){draw({},{},{});};
     if(!window.EtieCloud||!window.EtieCloud.engineBFetchSeasons){drawUnclaimed();return;}
     engineBFetchSeasons(function(seasons){
       var s=(seasons||[]).find(function(x){return x.status==='active';})
@@ -6019,15 +6023,28 @@ function renderEngineBTerritories(){
         var ids=[];
         Object.keys(byPlace).forEach(function(k){var uid=byPlace[k].user_id;if(uid&&ids.indexOf(uid)===-1)ids.push(uid);});
         var nameByUser={};
-        var done=function(){draw(byPlace,nameByUser);};
-        try{
-          var client=window.EtieCloud.getClient&&window.EtieCloud.getClient();
-          if(!client||!ids.length){done();return;}
-          client.from('etie_profiles').select('user_id,display_name').in('user_id',ids).then(function(r){
-            try{(r.data||[]).forEach(function(p){nameByUser[p.user_id]=p.display_name;});}catch(e){}
-            done();
-          }).catch(function(){done();});
-        }catch(e){done();}
+        var stateByPlace={};
+        var done=function(){draw(byPlace,stateByPlace,nameByUser);};
+        var withScores=function(scores){
+          var totals={};
+          (scores||[]).forEach(function(sc){
+            if(!totals[sc.place_id])totals[sc.place_id]={};
+            totals[sc.place_id][sc.user_id]=(totals[sc.place_id][sc.user_id]||0)+Number(sc.total||0);
+          });
+          Object.keys(byPlace).forEach(function(pid){
+            var vals=Object.keys(totals[pid]||{}).map(function(u){return totals[pid][u];}).sort(function(a,b){return b-a;});
+            stateByPlace[pid]=(vals.length>1&&(vals[0]-vals[1])<=1)?'contested':'led';
+          });
+          try{
+            var client=window.EtieCloud.getClient&&window.EtieCloud.getClient();
+            if(!client||!ids.length){done();return;}
+            client.from('etie_profiles').select('user_id,display_name').in('user_id',ids).then(function(r){
+              try{(r.data||[]).forEach(function(p){nameByUser[p.user_id]=p.display_name;});}catch(e){}
+              done();
+            }).catch(function(){done();});
+          }catch(e){done();}
+        };
+        try{engineBFetchAllScores(s.id,withScores);}catch(e){withScores([]);}
       });
     });
   }catch(e){console.error('renderEngineBTerritories',e);}
@@ -6204,7 +6221,7 @@ function renderEngineBScreen(){
     var box=document.getElementById('engineBContent');if(!box)return;
     if(!window.EtieCloud){box.innerHTML='<div class="muted small">Cloud not ready.</div>';return;}
     if(!myUid()){box.innerHTML='<div class="muted small">Sign in to play Turf.</div><button class="primary" onclick="EtieCloud.signInWithGoogle()">Sign in with Google</button>';return;}
-    box.innerHTML='<div class="muted small">Loading Engine B...</div>';
+    box.innerHTML='<div class="muted small">Loading Turf...</div>';
     // Advance any due lifecycle transitions first (stale-reveal-on-load).
     engineBTick(function(){
       engineBFetchAll(function(){
@@ -6276,6 +6293,8 @@ function engineBFetchCrowns(seasonId,cb){if(window.EtieCloud&&window.EtieCloud.e
 function engineBFetchEntryCounts(seasonId,cb){if(window.EtieCloud&&window.EtieCloud.engineBFetchEntryCounts)window.EtieCloud.engineBFetchEntryCounts(seasonId,cb);else cb([]);}
 function engineBFetchRarityProfiles(seasonId,cb){if(window.EtieCloud&&window.EtieCloud.engineBFetchRarityProfiles)window.EtieCloud.engineBFetchRarityProfiles(seasonId,cb);else cb([]);}
 function engineBFetchScores(seasonId,weekNumber,cb){if(window.EtieCloud&&window.EtieCloud.engineBFetchScores)window.EtieCloud.engineBFetchScores(seasonId,weekNumber,cb);else cb([]);}
+function engineBFetchAllScores(seasonId,cb){if(window.EtieCloud&&window.EtieCloud.engineBFetchAllScores)window.EtieCloud.engineBFetchAllScores(seasonId,cb);else cb([]);}
+function engineBFetchAllScores(seasonId,cb){if(window.EtieCloud&&window.EtieCloud.engineBFetchAllScores)window.EtieCloud.engineBFetchAllScores(seasonId,cb);else cb([]);}
 function engineBFetchMyEntries(seasonId,cb){if(window.EtieCloud&&window.EtieCloud.engineBFetchMyEntries)window.EtieCloud.engineBFetchMyEntries(seasonId,cb);else cb([]);}
 function engineBSetFeaturedSpots(args,cb){if(window.EtieCloud&&window.EtieCloud.engineBSetFeaturedSpots)window.EtieCloud.engineBSetFeaturedSpots(args,cb);else cb(false,'Cloud not ready.');}
 function engineBFetchMyEntry(seasonId,weekNumber,cb){if(window.EtieCloud&&window.EtieCloud.engineBFetchMyEntry)window.EtieCloud.engineBFetchMyEntry(seasonId,weekNumber,cb);else cb(null);}
@@ -6295,13 +6314,78 @@ function engineBCurrentWeekPick(){
       || weeks[weeks.length-1] || null;
 }
 
+function engineBReduceMotion(){try{return window.matchMedia('(prefers-reduced-motion: reduce)').matches;}catch(e){return false;}}
+function engineBCountdownText(targetIso){
+  try{
+    var ms=new Date(targetIso).getTime()-Date.now();
+    if(!(ms>0))return 'Starting now';
+    var s=Math.floor(ms/1000),d=Math.floor(s/86400),h=Math.floor((s%86400)/3600),m=Math.floor((s%3600)/60),sec=s%60;
+    var pad=function(n){return String(n).padStart(2,'0');};
+    return 'Starts in '+(d>0?(d+'d '):'')+pad(h)+':'+pad(m)+':'+pad(sec);
+  }catch(e){return '';}
+}
+function engineBStartCountdown(targetIso){
+  try{
+    if(window._ebCountdownTimer)clearInterval(window._ebCountdownTimer);
+    var tick=function(){
+      var el=document.getElementById('ebLobbyCountdown');
+      if(!el){clearInterval(window._ebCountdownTimer);window._ebCountdownTimer=null;return;}
+      el.textContent=engineBCountdownText(targetIso);
+    };
+    tick();
+    window._ebCountdownTimer=setInterval(tick,1000);
+  }catch(e){}
+}
+function engineBInviteFriends(){
+  try{
+    var url=window.location.href.split('#')[0];
+    var text='Join me in Turf Season 1 — Central territory competition. Pick a spot, log an entry, and vote each week: '+url;
+    if(navigator.share){
+      navigator.share({title:'Turf — Season 1',text:text,url:url}).catch(function(e){if(e&&e.name==='AbortError')return;engineBCopyInvite(text);});
+      return;
+    }
+    engineBCopyInvite(text);
+  }catch(e){engineBCopyInvite('');}
+}
+function engineBCopyInvite(text){
+  try{
+    var done=function(){toast('Invite link copied.');};
+    if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(text).then(done).catch(function(){toast('Copy this page link to invite friends.');});}
+    else toast('Copy this page link to invite friends.');
+  }catch(e){toast('Copy this page link to invite friends.');}
+}
+function engineBStepperHtml(week){
+  try{
+    var steps=[
+      {label:'Entries',date:week.entries_open_at},
+      {label:'Voting',date:week.entries_close_at},
+      {label:'Reveal',date:week.voting_closes_at}
+    ];
+    var curIdx=week.status==='voting'?1:week.status==='revealed'?2:0;
+    var h='<ol aria-label="Week '+week.week_number+' timeline" style="list-style:none;margin:10px 0 2px;padding:0;display:flex;">';
+    steps.forEach(function(st,i){
+      var done=i<curIdx||week.status==='revealed';
+      var current=i===curIdx&&week.status!=='revealed';
+      var dotBg=done?'#34D399':current?'#FBBF24':'rgba(255,255,255,.25)';
+      h+='<li style="flex:1;text-align:center;position:relative;"'+(current?' aria-current="step"':'')+'>';
+      if(i>0)h+='<span aria-hidden="true" style="position:absolute;top:9px;left:-50%;width:100%;height:2px;background:'+(done?'#34D399':'rgba(255,255,255,.25)')+';"></span>';
+      h+='<span aria-hidden="true" style="position:relative;display:inline-block;width:20px;height:20px;border-radius:50%;background:'+dotBg+';border:2px solid rgba(255,255,255,.85);"></span>';
+      h+='<div style="font-size:12px;font-weight:800;color:#fff;margin-top:4px;">'+engineBEsc(st.label)+'</div>';
+      h+='<div style="font-size:11px;color:rgba(255,255,255,.78);">'+engineBFmtDate(st.date)+'</div>';
+      h+='</li>';
+    });
+    h+='</ol>';
+    return h;
+  }catch(e){return '';}
+}
+
 function renderEngineBView(){
   try{
     var box=document.getElementById('engineBContent');if(!box)return;
     var me=myUid();
     if(!me){box.innerHTML='<div class="muted small">Sign in to play.</div>';return;}
     var season=_ebSeason;
-    if(!season){box.innerHTML='<div class="muted small">No Engine B season found.</div>';return;}
+    if(!season){box.innerHTML='<div class="muted small">No Turf season found.</div>';return;}
     var week=engineBCurrentWeekPick();
     _ebCurrentWeek=week;
 
@@ -6314,11 +6398,11 @@ function renderEngineBView(){
     var html='';
     html+='<div style="margin-bottom:12px;display:flex;justify-content:space-between;align-items:flex-start;gap:10px;">';
     html+='<div style="flex:1;min-width:0;">';
-    html+='<div style="font-size:11px;text-transform:uppercase;letter-spacing:.18em;color:rgba(255,255,255,.5);font-weight:800;margin-bottom:4px;">'+engineBEsc(season.name||'Season')+' · '+engineBEsc(season.status)+'</div>';
+    html+='<div style="font-size:11px;text-transform:uppercase;letter-spacing:.18em;color:rgba(255,255,255,.78);font-weight:800;margin-bottom:4px;">'+engineBEsc(season.name||'Season')+' · '+engineBEsc(season.status)+'</div>';
     html+='<h2 style="font-family:var(--font-logo, Syne),sans-serif;font-size:20px;font-weight:800;letter-spacing:-.03em;margin:0 0 6px;color:#fff;">Turf — Central Territory</h2>';
     html+='<div style="font-size:13px;color:rgba(255,255,255,.65);line-height:1.5;">'+engineBFmtDate(season.starts_at)+' → '+engineBFmtDate(season.ends_at)+' HKT · All 7 places open all season</div>';
     html+='<div style="display:flex;align-items:center;gap:6px;margin-top:6px;"><span class="eb-status-dot'+(_wkCount>=3?' pulsing':'')+'" style="background:'+_dotColor+';"></span><span style="font-size:12px;color:rgba(255,255,255,.78);font-weight:700;">'+engineBEsc(_dotLabel)+'</span></div>';
-    html+='<div style="font-size:11px;color:rgba(255,255,255,.45);margin-top:2px;">'+_seasonTotal+' moments logged this season</div>';
+    html+='<div style="font-size:11px;color:rgba(255,255,255,.78);margin-top:2px;">'+_seasonTotal+' entries logged this season</div>';
     html+='</div>';
     try{
       if(isEtieAdmin()){
@@ -6331,7 +6415,7 @@ function renderEngineBView(){
     if(_ebFeatured&&_ebFeatured.length){
       var _tierOrder={exceptional:0,rare:1,uncommon:2};
       var _feat=_ebFeatured.slice().sort(function(a,b){return (_tierOrder[a.rarity]||9)-(_tierOrder[b.rarity]||9);});
-      html+='<div style="margin-bottom:10px;"><div style="font-size:11px;text-transform:uppercase;letter-spacing:.15em;color:rgba(255,255,255,.5);font-weight:800;margin-bottom:8px;">This Week\'s Featured Spots</div>';
+      html+='<div style="margin-bottom:10px;"><div style="font-size:11px;text-transform:uppercase;letter-spacing:.15em;color:rgba(255,255,255,.78);font-weight:800;margin-bottom:8px;">This Week\'s Featured Spots</div>';
       html+='<div style="display:flex;gap:8px;overflow-x:auto;padding-bottom:4px;">';
       _feat.forEach(function(p){
         var _dbPlace=(_ebPlaces||[]).find(function(x){return x.id===p.place_id;});
@@ -6339,26 +6423,40 @@ function renderEngineBView(){
         var _R=p.rarity==='exceptional'?1:p.rarity==='rare'?0.5:p.rarity==='uncommon'?0.25:0;
         var _pts=(_R*_d*2).toFixed(1);
         var _tierLabel=p.rarity==='exceptional'?'Exceptional bonus':p.rarity==='rare'?'Rare bonus':'Uncommon bonus';
-        html+='<div class="eb-feature-card" onclick="engineBOpenFeatured('+JSON.stringify(p.place_id)+','+JSON.stringify(p.category)+')" style="flex:0 0 auto;min-width:170px;background:rgba(255,255,255,.06);border:1px solid rgba(251,191,36,.35);border-radius:12px;padding:10px 12px;">'
+        html+='<button type="button" class="eb-feature-card" aria-label="Featured spot: '+engineBEsc(engineBPlaceName(p.place_id))+' '+engineBEsc(String(p.category||'').replace(/_/g,' '))+'" onclick="engineBOpenFeatured('+JSON.stringify(p.place_id)+','+JSON.stringify(p.category)+')" style="flex:0 0 auto;min-width:170px;text-align:left;font:inherit;color:#fff;background:rgba(255,255,255,.06);border:1px solid rgba(251,191,36,.35);border-radius:12px;padding:10px 12px;cursor:pointer;">'
           +'<div style="font-size:13px;font-weight:800;color:#fff;">'+engineBEsc(engineBPlaceName(p.place_id))+'</div>'
-          +'<div style="font-size:11px;color:rgba(255,255,255,.6);margin:2px 0;">'+engineBEsc(String(p.category||'').replace(/_/g,' '))+'</div>'
+          +'<div style="font-size:11px;color:rgba(255,255,255,.78);margin:2px 0;">'+engineBEsc(String(p.category||'').replace(/_/g,' '))+'</div>'
           +'<div style="font-size:11px;color:#fbbf24;font-weight:700;">'+engineBEsc(_tierLabel)+' · +'+_pts+' pts</div>'
-          +'</div>';
+          +'</button>';
       });
       html+='</div></div>';
     }
 
-    // Season lobby card
-    html+='<div style="background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.12);border-radius:12px;padding:14px;margin-bottom:10px;">';
-    html+='<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;">';
-    html+='<div style="min-width:0;"><div style="font-size:12px;color:#fff;font-weight:800;margin-bottom:4px;">Season lobby</div>';
-    html+='<div style="font-size:12px;color:rgba(255,255,255,.6);">'+_ebLobbyCount+' / '+(season.min_lobby_joins||4)+' joined'+(_ebMyJoined?' · ✓ you’re in':'')+'</div></div>';
+    // Season lobby card: progress ring, countdown, invite, prominent join
+    var _minJoin=season.min_lobby_joins||4;
+    var _ringC=2*Math.PI*26;
+    var _ringOff=_ringC*(1-Math.min(1,_ebLobbyCount/Math.max(1,_minJoin)));
+    html+='<div style="background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.12);border-radius:16px;padding:14px;margin-bottom:10px;">';
+    html+='<div style="display:flex;align-items:center;gap:12px;">';
+    html+='<svg width="64" height="64" viewBox="0 0 64 64" role="progressbar" aria-valuemin="0" aria-valuemax="'+_minJoin+'" aria-valuenow="'+_ebLobbyCount+'" aria-label="Lobby progress: '+_ebLobbyCount+' of '+_minJoin+' joined" style="flex:none;">'
+      +'<circle cx="32" cy="32" r="26" fill="none" stroke="rgba(255,255,255,.18)" stroke-width="7"/>'
+      +'<circle cx="32" cy="32" r="26" fill="none" stroke="#F43F5E" stroke-width="7" stroke-linecap="round" stroke-dasharray="'+_ringC.toFixed(1)+'" stroke-dashoffset="'+_ringOff.toFixed(1)+'" transform="rotate(-90 32 32)"/>'
+      +'<text x="32" y="36" text-anchor="middle" fill="#fff" font-size="13" font-weight="800">'+_ebLobbyCount+' of '+_minJoin+'</text>'
+      +'</svg>';
+    html+='<div style="flex:1;min-width:0;"><div style="font-size:12px;color:#fff;font-weight:800;margin-bottom:4px;">Season lobby</div>';
+    html+='<div style="font-size:12px;color:rgba(255,255,255,.82);">'+_ebLobbyCount+' of '+_minJoin+' joined'+(_ebMyJoined?' · ✓ you’re in':'')+'</div>';
+    if(season.status==='lobby')html+='<div id="ebLobbyCountdown" style="font-size:11px;color:rgba(255,255,255,.78);margin-top:2px;" aria-label="Join deadline countdown">'+engineBEsc(engineBCountdownText(season.starts_at))+'</div>';
+    html+='</div>';
     if(season.status==='lobby'){
-      html+='<button onclick="engineBToggleLobby('+JSON.stringify(season.id)+')" class="primary" style="padding:8px 14px;font-size:13px;border-radius:8px;white-space:nowrap;">'+(_ebMyJoined?'Leave lobby':'Join lobby')+'</button>';
+      html+='<button onclick="engineBToggleLobby('+JSON.stringify(season.id)+')" class="primary" aria-label="'+(_ebMyJoined?'Leave season lobby':'Join season lobby')+'" style="padding:12px 20px;font-size:14px;border-radius:12px;white-space:nowrap;min-height:48px;">'+(_ebMyJoined?'Leave lobby':'Join lobby')+'</button>';
     }
     html+='</div>';
-    if(season.status==='lobby')html+='<div style="font-size:11px;color:rgba(255,255,255,.5);margin-top:8px;">Everyone starts together. The season only runs if at least '+(season.min_lobby_joins||4)+' people join before it starts.</div>';
-    if(season.status==='cancelled')html+='<div style="font-size:12px;color:#fbbf24;margin-top:8px;">Season cancelled — fewer than '+(season.min_lobby_joins||4)+' joined the lobby.</div>';
+    if(season.status==='lobby'){
+      html+='<div style="font-size:11px;color:rgba(255,255,255,.78);margin-top:8px;">Everyone starts together. The season only runs if at least '+_minJoin+' people join before it starts.</div>';
+      html+='<button type="button" class="secondary" onclick="engineBInviteFriends()" aria-label="Invite friends to join Turf" style="width:100%;margin-top:10px;padding:11px 14px;border-radius:12px;font-weight:700;">Invite friends</button>';
+      try{engineBStartCountdown(season.starts_at);}catch(e){}
+    }
+    if(season.status==='cancelled')html+='<div style="font-size:12px;color:#fbbf24;margin-top:8px;">Season cancelled — fewer than '+_minJoin+' joined the lobby.</div>';
     if(season.status==='completed')html+='<div style="font-size:12px;color:#86efac;margin-top:8px;">Season complete. Final crowns awarded below.</div>';
     html+='</div>';
 
@@ -6371,10 +6469,34 @@ function renderEngineBView(){
       html+='<div style="display:flex;gap:6px;margin-bottom:10px;">';
       _ebWeeks.forEach(function(w){
         var active=week&&w.week_number===week.week_number;
-        html+='<div style="flex:1;text-align:center;padding:8px 4px;border-radius:10px;border:1px solid '+(active?'rgba(251,191,36,.6)':'rgba(255,255,255,.12)')+';background:'+(active?'rgba(251,191,36,.12)':'rgba(255,255,255,.04)')+';"><div style="font-size:12px;font-weight:800;color:#fff;">W'+w.week_number+'</div><div style="font-size:10px;color:rgba(255,255,255,.55);">'+engineBEsc(w.status)+'</div></div>';
+        html+='<div style="flex:1;text-align:center;padding:8px 4px;border-radius:10px;border:1px solid '+(active?'rgba(251,191,36,.6)':'rgba(255,255,255,.12)')+';background:'+(active?'rgba(251,191,36,.12)':'rgba(255,255,255,.04)')+';"><div style="font-size:12px;font-weight:800;color:#fff;">W'+w.week_number+'</div><div style="font-size:10px;color:rgba(255,255,255,.78);">'+engineBEsc(w.status)+'</div></div>';
       });
       html+='</div>';
     }
+
+    // Place cards (tap opens the place panel)
+    var _placeList=(_ebPlaces&&_ebPlaces.length)?_ebPlaces:(window.ETIE_ENGINE_B_PLACES||[]);
+    if(_placeList.length){
+      var _pal=['#F43F9E','#38BDF8','#A78BFA','#FACC15','#FB923C','#34D399','#F87171'];
+      html+='<div style="margin-bottom:10px;"><div style="font-size:11px;text-transform:uppercase;letter-spacing:.15em;color:rgba(255,255,255,.78);font-weight:800;margin-bottom:8px;">Places</div>';
+      html+='<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">';
+      _placeList.slice().sort(function(a,b){return (a.display_order||99)-(b.display_order||99);}).forEach(function(p,i){
+        var _holder=(_ebCrowns||[]).find(function(c){return c.crown_type==='place_crown'&&c.place_id===p.id;});
+        var _col=_pal[i%_pal.length];
+        var _pname=p.name_en||p.name||p.id;
+        var _letter=String(_pname||'?').charAt(0).toUpperCase();
+        var _mult=(p.difficulty_multiplier!=null?Number(p.difficulty_multiplier).toFixed(1):'—');
+        var _state=_holder?('♛ Held · '+Number(_holder.score||0).toFixed(1)+' pts'):'Unclaimed';
+        html+='<button type="button" class="eb-place-card" onclick="openPlacePanel('+JSON.stringify(p.id)+')" aria-label="View '+engineBEsc(_pname)+'" style="display:flex;align-items:center;gap:10px;text-align:left;font:inherit;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.12);border-radius:14px;padding:10px 12px;min-height:64px;color:#fff;cursor:pointer;">'
+          +'<span aria-hidden="true" style="flex:none;width:38px;height:38px;border-radius:12px;background:'+_col+';color:#14101c;display:flex;align-items:center;justify-content:center;font-weight:900;font-size:17px;">'+engineBEsc(_letter)+'</span>'
+          +'<span style="min-width:0;"><span style="display:block;font-size:13px;font-weight:800;">'+engineBEsc(_pname)+'</span><span style="display:block;font-size:11px;color:rgba(255,255,255,.78);">'+engineBEsc(_state)+' · '+_mult+'× D</span></span>'
+          +'</button>';
+      });
+      html+='</div></div>';
+    }
+
+    // How scoring works (collapsible)
+    html+='<details style="background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.12);border-radius:14px;padding:4px 14px;margin-bottom:10px;"><summary style="min-height:44px;display:flex;align-items:center;cursor:pointer;font-weight:800;font-size:13px;color:#fff;">How scoring works</summary><div style="font-size:12px;color:rgba(255,255,255,.88);line-height:1.65;padding:2px 0 12px;">Your score is 1 point for entering, plus your median star rating, plus a rarity bonus. The rarity bonus is your rarity value multiplied by the place difficulty and by 2. For example, a median of 5 stars on a Vault-grade find at Sheung Wan Cooked Food Market (1.4×) scores 1 + 5 + (1.0 × 1.4 × 2) = 7.6 points. With fewer than 3 ratings, the rating part is 0.</div></details>';
 
     if(!week){box.innerHTML=html+'<div class="muted small">No weeks scheduled.</div>';return;}
 
@@ -6385,7 +6507,7 @@ function renderEngineBView(){
         var h=html;
         h+='<div style="background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.12);border-radius:12px;padding:14px;">';
         h+='<div style="font-size:12px;color:#fff;font-weight:800;margin-bottom:6px;">Week '+week.week_number+' — entries open</div>';
-        h+='<div style="font-size:11px;color:rgba(255,255,255,.55);margin-bottom:10px;">Closes '+engineBFmtDate(week.entries_close_at)+' HKT · 1 entry per person this week · anywhere in the 7 Central places</div>';
+        h+='<div style="font-size:11px;color:rgba(255,255,255,.78);margin-bottom:10px;">Closes '+engineBFmtDate(week.entries_close_at)+' HKT · 1 entry per person this week · anywhere in the 7 Central places</div>';
         if(!_ebMyJoined){
           h+='<div style="font-size:12px;color:#fbbf24;">You didn’t join the season lobby, so you can’t enter this season.</div>';
         }else if(myEntry){
@@ -6416,7 +6538,7 @@ function renderEngineBView(){
     // pending
     html+='<div style="background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.12);border-radius:12px;padding:14px;">';
     html+='<div style="font-size:12px;color:#fff;font-weight:800;margin-bottom:6px;">Week '+week.week_number+' starts soon</div>';
-    html+='<div style="font-size:12px;color:rgba(255,255,255,.6);line-height:1.6;">Entries open '+engineBFmtDate(week.entries_open_at)+' HKT.<br>Entries close '+engineBFmtDate(week.entries_close_at)+' HKT · Voting until '+engineBFmtDate(week.voting_closes_at)+' HKT · Reveal right after.</div>';
+    html+=engineBStepperHtml(week);
     html+='</div>';
     box.innerHTML=html;
   }catch(e){console.error('renderEngineBView',e);var b=document.getElementById('engineBContent');if(b)b.innerHTML='<div class="muted small">Error rendering Engine B view.</div>';}
@@ -6481,16 +6603,16 @@ function openEngineBSubmissionFromScreen(seasonId,weekNumber,featured){
     m.innerHTML=''
     +'<div style="width:min(420px,92vw);max-height:92vh;overflow-y:auto;background:#14101c;border:1px solid rgba(255,255,255,.12);border-radius:20px;color:#fff;padding:24px;position:relative;">'
     +'<button onclick="closeEngineBSubmissionModal()" style="position:absolute;top:12px;right:12px;padding:6px 10px;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.16);border-radius:8px;color:rgba(255,255,255,.7);cursor:pointer;font-size:14px;" aria-label="Close">✕</button>'
-    +'<div style="font-size:11px;text-transform:uppercase;letter-spacing:.18em;color:rgba(255,255,255,.5);font-weight:800;margin-bottom:10px;">Week '+weekNumber+' entry</div>'
+    +'<div style="font-size:11px;text-transform:uppercase;letter-spacing:.18em;color:rgba(255,255,255,.78);font-weight:800;margin-bottom:10px;">Week '+weekNumber+' entry</div>'
     +(featured?'<div style="display:inline-block;padding:5px 10px;border-radius:999px;background:rgba(251,191,36,.15);border:1px solid rgba(251,191,36,.45);color:#fbbf24;font-size:11px;font-weight:700;margin-bottom:12px;">Featured: '+engineBEsc(engineBPlaceName(featured.placeId))+' · '+engineBEsc(String(featured.category||'').replace(/_/g,' '))+'</div>':'')
     +'<div style="margin-bottom:12px;"><label style="display:block;font-size:12px;color:rgba(255,255,255,.7);margin-bottom:6px;">Photo (required)</label><input type="file" id="ebPhotoFile" accept="image/*" style="width:100%;padding:10px;background:rgba(255,255,255,.05);border:1px dashed rgba(255,255,255,.2);border-radius:8px;color:#fff;"></div>'
     +'<div style="margin-bottom:12px;"><label style="display:block;font-size:12px;color:rgba(255,255,255,.7);margin-bottom:6px;">Note (max 140 chars)</label><textarea id="ebNote" rows="2" maxlength="140" style="width:100%;padding:10px;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.12);border-radius:8px;color:#fff;" placeholder="What happened here?"></textarea></div>'
     +'<div style="margin-bottom:12px;"><label style="display:block;font-size:12px;color:rgba(255,255,255,.7);margin-bottom:6px;">Category</label><select id="ebCategory" style="width:100%;padding:10px;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.12);border-radius:8px;color:#fff;">'
     +'<option value="food_drink">Food &amp; Drink</option><option value="social">Social</option><option value="culture_exhibitions">Culture &amp; Exhibitions</option><option value="architecture_design">Architecture &amp; Design</option><option value="events_performances">Events &amp; Performances</option><option value="local_discoveries">Local Discoveries</option><option value="personal_experiences">Personal Experiences</option></select></div>'
     +'<div style="margin-bottom:12px;"><label style="display:block;font-size:12px;color:rgba(255,255,255,.7);margin-bottom:6px;">Where are you? (server checks you’re inside a Central place)</label>'
-    +'<div id="ebLocText" style="font-size:12px;color:rgba(255,255,255,.6);margin-bottom:8px;">No location chosen yet.</div>'
+    +'<div id="ebLocText" style="font-size:12px;color:rgba(255,255,255,.78);margin-bottom:8px;">No location chosen yet.</div>'
     +'<div style="display:flex;gap:8px;"><button type="button" class="secondary" onclick="engineBUseMyLocation()" style="flex:1;">📍 My location</button><button type="button" class="secondary" onclick="engineBUseMapCentre()" style="flex:1;">🗺️ Map centre</button></div></div>'
-    +'<div id="ebUploadStatus" style="font-size:11px;color:rgba(255,255,255,.5);margin-bottom:12px;"></div>'
+    +'<div id="ebUploadStatus" style="font-size:11px;color:rgba(255,255,255,.78);margin-bottom:12px;"></div>'
     +'<button id="ebSubmitBtn" onclick="engineBDoSubmit('+JSON.stringify(seasonId)+','+weekNumber+')" class="primary" style="width:100%;padding:12px 16px;background:#22c55e;color:#000;border:0;border-radius:10px;cursor:pointer;font-weight:700;font-size:14px;">Submit entry</button>'
     +'</div>';
     document.body.appendChild(m);
@@ -6543,9 +6665,9 @@ function renderEngineBVotingSection(seasonId,weekNumber,cb){
           var html='';
           html+='<div style="background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.12);border-radius:12px;padding:14px;">';
           html+='<div style="font-size:12px;color:rgba(255,255,255,.8);font-weight:800;margin-bottom:10px;">Week '+weekNumber+' voting — rate each experience 1–5</div>';
-          html+='<div style="font-size:11px;color:rgba(255,255,255,.5);margin-bottom:10px;">Anonymous entries (letters only). No names, places or rarities shown. Your votes stay hidden until reveal.</div>';
+          html+='<div style="font-size:11px;color:rgba(255,255,255,.78);margin-bottom:10px;">Anonymous entries (letters only). No names, places or rarities shown. Your votes stay hidden until reveal.</div>';
           if(!entries.length){
-            html+='<div style="font-size:12px;color:rgba(255,255,255,.5);">No entries to vote on yet.</div>';
+            html+='<div style="font-size:12px;color:rgba(255,255,255,.78);">No entries to vote on yet.</div>';
           }else{
             entries.forEach(function(e){
               var letter=e.letter||'?';
@@ -6553,7 +6675,7 @@ function renderEngineBVotingSection(seasonId,weekNumber,cb){
               html+='<div style="background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.08);border-radius:10px;padding:12px;margin-bottom:8px;">';
               html+='<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">';
               html+='<span style="display:inline-block;min-width:24px;height:24px;padding:0 6px;border-radius:12px;background:#fbbf24;color:#000;font-weight:800;font-size:13px;text-align:center;line-height:24px;">'+engineBEsc(letter)+'</span>';
-              html+='<span style="font-size:11px;color:rgba(255,255,255,.5);">Rarity: To be revealed</span>';
+              html+='<span style="font-size:11px;color:rgba(255,255,255,.78);">Rarity: To be revealed</span>';
               if(mine)html+='<span style="font-size:11px;color:#86efac;">Rated ★ '+mine+'</span>';
               html+='</div>';
               if(e.photo_path&&urlByPath[e.photo_path])html+='<img src="'+engineBEsc(urlByPath[e.photo_path])+'" alt="Entry '+engineBEsc(letter)+'" style="width:100%;max-height:200px;object-fit:cover;border-radius:8px;margin-bottom:8px;">';
@@ -6610,11 +6732,11 @@ function renderEngineBRevealSection(seasonId,weekNumber,cb){
             html+='<div style="background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.12);border-radius:12px;padding:14px;">';
             html+='<div style="font-size:12px;color:rgba(255,255,255,.8);font-weight:800;margin-bottom:8px;">Week '+weekNumber+' reveal</div>';
             if(!weekReveals.length){
-              html+='<div style="font-size:12px;color:rgba(255,255,255,.55);">Reveal not published yet.</div>';
+              html+='<div style="font-size:12px;color:rgba(255,255,255,.78);">Reveal not published yet.</div>';
             }else{
               weekReveals.slice().sort(function(a,b){return String(a.place_id).localeCompare(String(b.place_id));}).forEach(function(r){
                 html+='<div style="padding:10px 0;border-bottom:1px solid rgba(255,255,255,.07);">';
-                html+='<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;"><strong style="font-size:13px;color:#fff;">'+engineBEsc(engineBPlaceName(r.place_id))+'</strong><span style="font-size:11px;color:rgba(255,255,255,.5);">'+(r.entry_count||0)+' entries · '+(r.vote_count||0)+' votes</span></div>';
+                html+='<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;"><strong style="font-size:13px;color:#fff;">'+engineBEsc(engineBPlaceName(r.place_id))+'</strong><span style="font-size:11px;color:rgba(255,255,255,.78);">'+(r.entry_count||0)+' entries · '+(r.vote_count||0)+' votes</span></div>';
                 var winners=(r.weekly_winners&&r.weekly_winners.length)?r.weekly_winners:[];
                 winners.forEach(function(w){
                   var sc=scoreByUser[w.user_id];
@@ -6632,11 +6754,11 @@ function renderEngineBRevealSection(seasonId,weekNumber,cb){
             // Own entries: one-way bridge to Film Roll (post-reveal only)
             if(_ebRevealMyEntries.length){
               html+='<div style="margin-top:12px;padding-top:12px;border-top:1px solid rgba(255,255,255,.08);">';
-              html+='<div style="font-size:11px;text-transform:uppercase;letter-spacing:.15em;color:rgba(255,255,255,.45);font-weight:800;margin-bottom:6px;">Your Week '+weekNumber+' entry</div>';
+              html+='<div style="font-size:11px;text-transform:uppercase;letter-spacing:.15em;color:rgba(255,255,255,.78);font-weight:800;margin-bottom:6px;">Your Week '+weekNumber+' entry</div>';
               _ebRevealMyEntries.forEach(function(e){
                 var saved=!!copiedById[e.id];
                 html+='<div style="display:flex;align-items:center;gap:8px;padding:6px 0;">';
-                html+='<div style="flex:1;min-width:0;"><div style="font-size:12px;color:#fff;">'+engineBEsc(e.note||'(no note)')+'</div><div style="font-size:11px;color:rgba(255,255,255,.5);">'+engineBEsc(engineBPlaceName(e.place_id))+'</div></div>';
+                html+='<div style="flex:1;min-width:0;"><div style="font-size:12px;color:#fff;">'+engineBEsc(e.note||'(no note)')+'</div><div style="font-size:11px;color:rgba(255,255,255,.78);">'+engineBEsc(engineBPlaceName(e.place_id))+'</div></div>';
                 html+='<button data-eb-bridge="'+engineBEsc(e.id)+'" '+(saved?'disabled':'')+' onclick="engineBAddToFilmRoll('+JSON.stringify(e.id)+')" class="secondary" style="white-space:nowrap;">'+(saved?'Saved to Film Roll':'Add to my Film Roll Map')+'</button>';
                 html+='</div>';
               });
@@ -6644,7 +6766,7 @@ function renderEngineBRevealSection(seasonId,weekNumber,cb){
             }
             if(_ebCrowns&&_ebCrowns.length){
               html+='<div style="margin-top:12px;padding-top:12px;border-top:1px solid rgba(255,255,255,.08);">';
-              html+='<div style="font-size:11px;text-transform:uppercase;letter-spacing:.15em;color:rgba(255,255,255,.45);font-weight:800;margin-bottom:6px;">Crowns</div>';
+              html+='<div style="font-size:11px;text-transform:uppercase;letter-spacing:.15em;color:rgba(255,255,255,.78);font-weight:800;margin-bottom:6px;">Crowns</div>';
               _ebCrowns.forEach(function(c){
                 var label=c.crown_type==='keeper_of_central'?'👑 Keeper of Central':('👑 '+engineBPlaceName(c.place_id));
                 html+='<div style="display:flex;justify-content:space-between;font-size:12px;color:#fff;padding:3px 0;"><span>'+engineBEsc(label)+'</span><strong>'+engineBEsc(c.score)+' pts</strong></div>';
@@ -6652,9 +6774,9 @@ function renderEngineBRevealSection(seasonId,weekNumber,cb){
               html+='</div>';
             }
             html+='<div style="margin-top:12px;padding-top:12px;border-top:1px solid rgba(255,255,255,.08);">';
-            html+='<div style="font-size:11px;text-transform:uppercase;letter-spacing:.15em;color:rgba(255,255,255,.45);font-weight:800;margin-bottom:6px;">Season standings</div>';
+            html+='<div style="font-size:11px;text-transform:uppercase;letter-spacing:.15em;color:rgba(255,255,255,.78);font-weight:800;margin-bottom:6px;">Season standings</div>';
             var standings=(_ebStandings||[]).slice(0,10);
-            if(!standings.length){html+='<div style="font-size:12px;color:rgba(255,255,255,.5);">No standings yet.</div>';}
+            if(!standings.length){html+='<div style="font-size:12px;color:rgba(255,255,255,.78);">No standings yet.</div>';}
             standings.forEach(function(s,i){
               html+='<div style="display:flex;justify-content:space-between;align-items:center;padding:4px 0;font-size:12px;color:#fff;">';
               html+='<span>#'+(i+1)+' · '+(s.user_id===myUid()?'You':engineBEsc(String(s.user_id||'').slice(0,8)+'…'))+'</span>';
@@ -6779,7 +6901,7 @@ function drawWrapCard(ctx,st){
       ctx.fillStyle='#17171f';ctx.fillRect(90,360,900,960);
       ctx.strokeStyle=st.vibeColor;ctx.lineWidth=6;ctx.strokeRect(93,363,894,954);
       ctx.fillStyle='#9aa0b4';ctx.font='400 36px system-ui, sans-serif';
-      ctx.fillText('No moments logged — yet.',540,850);
+      ctx.fillText('No entries logged — yet.',540,850);
     }else if(photos.length===1){
       drawCell(photos[0].img,photos[0].note,190,470,700,700,64);
     }else if(photos.length===2){
@@ -7061,9 +7183,9 @@ function openEngineBAdminModal(){
     var rowHtml=function(tier,label){
       var c=cur[tier]||{};
       return '<div style="display:flex;gap:8px;align-items:flex-end;margin-bottom:10px;">'
-        +'<div style="flex:1;min-width:0;"><label style="display:block;font-size:11px;color:rgba(255,255,255,.6);margin-bottom:4px;">'+label+'</label>'
+        +'<div style="flex:1;min-width:0;"><label style="display:block;font-size:11px;color:rgba(255,255,255,.78);margin-bottom:4px;">'+label+'</label>'
         +'<select id="ebAdmin-'+tier+'-place" onchange="engineBAdminPreview()" style="width:100%;padding:9px;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.12);border-radius:8px;color:#fff;">'+placeOpts(c.place_id)+'</select></div>'
-        +'<div style="flex:1;min-width:0;"><label style="display:block;font-size:11px;color:rgba(255,255,255,.6);margin-bottom:4px;">&nbsp;</label>'
+        +'<div style="flex:1;min-width:0;"><label style="display:block;font-size:11px;color:rgba(255,255,255,.78);margin-bottom:4px;">&nbsp;</label>'
         +'<select id="ebAdmin-'+tier+'-cat" onchange="engineBAdminPreview()" style="width:100%;padding:9px;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.12);border-radius:8px;color:#fff;">'+catOpts(c.category)+'</select></div>'
         +'<div id="ebAdmin-'+tier+'-prev" style="flex:0 0 auto;font-size:11px;color:#fbbf24;padding-bottom:10px;min-width:64px;text-align:right;"></div>'
         +'</div>';
@@ -7086,7 +7208,7 @@ function openEngineBAdminModal(){
       +rowHtml('rare','Rare')
       +rowHtml('uncommon','Uncommon')
       +'<div style="margin-bottom:12px;"><label style="display:block;font-size:12px;color:rgba(255,255,255,.7);margin-bottom:6px;">Reason (optional)</label><input id="ebAdminReason" maxlength="120" placeholder="Weekly featured rotation" style="width:100%;padding:10px;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.12);border-radius:8px;color:#fff;"></div>'
-      +'<div id="ebAdminStatus" style="font-size:11px;color:rgba(255,255,255,.55);margin-bottom:10px;"></div>'
+      +'<div id="ebAdminStatus" style="font-size:11px;color:rgba(255,255,255,.78);margin-bottom:10px;"></div>'
       +'<button id="ebAdminApply" class="primary" onclick="engineBAdminApply()" style="width:100%;padding:12px;border-radius:12px;font-weight:700;cursor:pointer;">Apply Featured Spots</button>'
       +'</div>';
     document.body.appendChild(m);

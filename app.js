@@ -6601,7 +6601,7 @@ function openEngineBSubmissionFromScreen(seasonId,weekNumber,featured){
     m.style.cssText='position:fixed;inset:0;z-index:2147483647;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.7);';
     m.onclick=function(e){if(e.target===m)closeEngineBSubmissionModal();};
     m.innerHTML=''
-    +'<div style="width:min(420px,92vw);max-height:92vh;overflow-y:auto;background:#14101c;border:1px solid rgba(255,255,255,.12);border-radius:20px;color:#fff;padding:24px;position:relative;">'
+    +'<div style="width:min(420px,92vw);max-height:92dvh;max-height:92vh;overflow-y:auto;background:#14101c;border:1px solid rgba(255,255,255,.12);border-radius:20px;color:#fff;padding:24px;position:relative;">'
     +'<button onclick="closeEngineBSubmissionModal()" style="position:absolute;top:12px;right:12px;padding:6px 10px;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.16);border-radius:8px;color:rgba(255,255,255,.7);cursor:pointer;font-size:14px;" aria-label="Close">✕</button>'
     +'<div style="font-size:11px;text-transform:uppercase;letter-spacing:.18em;color:rgba(255,255,255,.78);font-weight:800;margin-bottom:10px;">Week '+weekNumber+' entry</div>'
     +(featured?'<div style="display:inline-block;padding:5px 10px;border-radius:999px;background:rgba(251,191,36,.15);border:1px solid rgba(251,191,36,.45);color:#fbbf24;font-size:11px;font-weight:700;margin-bottom:12px;">Featured: '+engineBEsc(engineBPlaceName(featured.placeId))+' · '+engineBEsc(String(featured.category||'').replace(/_/g,' '))+'</div>':'')

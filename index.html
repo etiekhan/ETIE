@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Syne:wght@700;800&family=DM+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
 <!-- Phase 1: split from single-file prototype, no visual changes -->
-  <link rel="stylesheet" href="styles.css?v=103">
+  <link rel="stylesheet" href="styles.css?v=104">
 <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css">
 </head>
 <body>
@@ -103,7 +103,7 @@
     <p class="muted">Sign in to view Albany 303.</p>
     <div class="actions"><button class="primary" onclick="EtieCloud.signInWithGoogle()">Sign in with Google</button></div>
   </div><div id="albanyContent" style="display:none;"></div></div></section>
-<section class="section overlay-panel" id="engine-b" data-section="engine-b"><div class="card panel"><div class="eb-hero" aria-hidden="true"></div><div class="eyebrow">Central Territory</div><div id="engineBContent"><div class="muted small">Loading Turf...</div></div></div></section>
+<section class="section overlay-panel" id="engine-b" data-section="engine-b"><div class="card panel"><div class="eb-grab" aria-hidden="true"></div><button class="eb-close" onclick="showScreen('map')" aria-label="Close Turf, return to map">Done</button><div class="eb-hero" aria-hidden="true"></div><div class="eyebrow">Central Territory</div><div id="engineBContent"><div class="muted small">Loading Turf...</div></div></div></section>
 <section class="section overlay-panel" id="profile" data-section="profile"><div class="card panel"><div class="eyebrow">Profile</div><h2>Your profile</h2><div id="liteProfile">
   <div id="liteSignedOut">
     <p class="muted">Sign in to build your profile — nickname, photo and one ID check, under a minute.</p>
@@ -618,7 +618,7 @@
   <script src="map-style.js"></script>
   <script src="time-stamps.js?v=2"></script>
   <script src="data/engine-b-places.js?v=1"></script>
-  <script src="app.js?v=240"></script>
-  <script src="supabase-sync.js?v=146"></script>
+  <script src="app.js?v=241"></script>
+  <script src="supabase-sync.js?v=147"></script>
 </body>
 </html>

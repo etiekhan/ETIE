@@ -1716,3 +1716,18 @@ body.has-open-card .map-foot { display: none; }
 .district-row{display:flex;justify-content:space-between;gap:10px;padding:5px 0;font-size:12px;color:var(--text);border-bottom:1px solid rgba(255,255,255,.06);}
 .district-tier{color:var(--muted);font-size:11px;white-space:nowrap;}
 @media (prefers-reduced-motion: reduce){.roll-frame.filled{box-shadow:none;}}
+
+/* Mobile nav: the 5 tabs + logo + sign-in overflow a phone-width bar and were
+   clipped by overflow:hidden (Turf/Profile unreachable). Let only the tab row
+   scroll horizontally; logo and auth button stay pinned. */
+@media (max-width:760px){
+  .glass-nav{grid-template-columns:auto minmax(0,1fr) auto;padding:0 10px;gap:6px;}
+  .glass-nav .nav-left{min-width:0;}
+  .glass-nav .logo-inline{font-size:18px;}
+  .glass-nav .tagline{display:none;}
+  .glass-nav .nav-links{justify-content:flex-start;overflow-x:auto;overflow-y:hidden;scrollbar-width:none;-webkit-overflow-scrolling:touch;touch-action:pan-x;padding:0 2px;}
+  .glass-nav .nav-links::-webkit-scrollbar{display:none;}
+  .glass-nav .snav-btn{flex:0 0 auto;padding:9px 10px;font-size:13px;}
+  .glass-nav .derived-badge{display:none;}
+  .glass-nav .auth-float{flex:0 0 auto;}
+}

@@ -804,6 +804,7 @@ function showScreen(id){
     var panels=['messages','profile','challenges','engine-b','albany'];
     var want=[id];
     panels.forEach(function(p){var el=document.getElementById(p);if(el)el.classList.toggle('panel-open',want.indexOf(p)!==-1);});
+    try{syncBottomNav(id);}catch(e){}
     // Disable map pointer events when a panel is open so map doesn't block
     var mapEl=document.getElementById('map');
     if(mapEl){
@@ -815,11 +816,262 @@ function showScreen(id){
     if(id==='messages'){try{renderHookChatList();}catch(e){}}
     if(id==='challenges'){if(!requireSignIn('Sign in with Google to view Challenges.'))return;try{renderChallengesScreen();}catch(e){}}
     if(id==='engine-b'){if(!requireSignIn('Sign in with Google to play Turf.'))return;try{renderEngineBScreen();}catch(e){}}
-    if(id==='map'){try{initHKMap();if(window.maplibregl&&_map){setTimeout(function(){try{_map.resize();}catch(e){}},120);}renderMapPins();renderChallengePinsOnMap();}catch(e){}}
+    if(id==='map'){try{initHKMap();if(window.maplibregl&&_map){setTimeout(function(){try{_map.resize();}catch(e){}},120);}renderMapPins();renderChallengePinsOnMap();try{refreshBannerSlot();}catch(e){}}catch(e){}}
   }catch(e){}
 }
 
 
+
+// ===== Phase 1 (mobile-first refactor): bottom nav, banner slot, Activity, unified search =====
+function syncBottomNav(id){
+  try{
+    var map={map:'bnMap',messages:'bnMessages','engine-b':'bnTurf',profile:'bnProfile'};
+    Object.keys(map).forEach(function(k){
+      var b=document.getElementById(map[k]);if(!b)return;
+      var on=(k===id);
+      b.classList.toggle('active',on);
+      if(on)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current');
+    });
+  }catch(e){}
+}
+function pendingRequestPins(){
+  try{
+    var me=myUid();if(!me)return [];
+    return (allMapPins()||[]).filter(function(p){
+      if(!p||p.authorId!==me)return false;
+      var n=(p.requests||[]).filter(function(r){return r&&r.status==='pending';}).length;
+      return n>0;
+    }).map(function(p){return {pin:p,count:(p.requests||[]).filter(function(r){return r&&r.status==='pending';}).length};});
+  }catch(e){return [];}
+}
+function wrapupPinsNeeding(){
+  try{
+    if(!isSignedIn()||!myUid())return [];
+    var me=hookNick();var now=Date.now();
+    return (allMapPins()||[]).filter(function(p){
+      try{
+        var st=getPinLifecycleState(p);
+        if(st!=='ended'&&st!=='vanished')return false;
+        if(!validTs(p.hangoutEndAt)&&!validTs(p.expires_at))return false;
+        return (p.members||[]).some(function(m){return m&&m.nick===me;});
+      }catch(e){return false;}
+    });
+  }catch(e){return [];}
+}
+var _bannerDismissed={},_bannerCurrent=null,_bannerTurfLoading=false,_bannerTurfText=null,_bannerTurfKey=null;
+function turfStageInfo(cb){
+  try{
+    if(_bannerTurfText!==null){cb(_bannerTurfText,_bannerTurfKey);return;}
+    var cachedSeason=null,cachedWeeks=null;
+    try{cachedSeason=(typeof _ebSeason!=='undefined'&&_ebSeason)||null;}catch(e){}
+    try{cachedWeeks=(typeof _ebWeeks!=='undefined'&&_ebWeeks)||null;}catch(e){}
+    if(cachedSeason&&cachedWeeks&&cachedWeeks.length){cb(turfStageText(cachedSeason,cachedWeeks),turfStageKey(cachedSeason,cachedWeeks));return;}
+    if(_bannerTurfLoading||typeof engineBFetchSeasons!=='function'){cb(null,null);return;}
+    _bannerTurfLoading=true;
+    engineBFetchSeasons(function(seasons){
+      try{
+        var s=(seasons||[]).find(function(x){return x.status==='active';})||(seasons||[]).find(function(x){return x.status==='lobby';})||null;
+        if(!s){_bannerTurfText='';_bannerTurfLoading=false;cb(null,null);return;}
+        engineBFetchWeeks(s.id,function(weeks){
+          _bannerTurfLoading=false;
+          _bannerTurfText=turfStageText(s,weeks||[]);
+          _bannerTurfKey=turfStageKey(s,weeks||[]);
+          cb(_bannerTurfText||null,_bannerTurfKey);
+        });
+      }catch(e){_bannerTurfLoading=false;cb(null,null);}
+    });
+  }catch(e){try{cb(null,null);}catch(_){}}
+}
+function turfStageKey(season,weeks){
+  try{
+    var w=(weeks||[]).find(function(x){return x.status==='entries_open';});
+    if(w)return 'entries-'+w.week_number;
+    w=(weeks||[]).find(function(x){return x.status==='voting';});
+    if(w)return 'voting-'+w.week_number;
+    if(season.status==='lobby')return 'lobby';
+    var rev=(weeks||[]).slice().reverse().find(function(x){return x.status==='revealed';});
+    if(rev)return 'revealed-'+rev.week_number;
+    return 'season';
+  }catch(e){return 'season';}
+}
+function turfStageText(season,weeks){
+  try{
+    var fmt=function(d){try{return typeof engineBFmtDate==='function'?engineBFmtDate(d):'';}catch(e){return '';}};
+    var w=(weeks||[]).find(function(x){return x.status==='entries_open';});
+    if(w)return 'Turf Week '+w.week_number+' entries close '+fmt(w.entries_close_at)+' — enter this round';
+    w=(weeks||[]).find(function(x){return x.status==='voting';});
+    if(w)return 'Turf Week '+w.week_number+' voting ends '+fmt(w.voting_closes_at);
+    if(season.status==='lobby')return 'Turf lobby is open — season starts '+fmt(season.starts_at);
+    var rev=(weeks||[]).slice().reverse().find(function(x){return x.status==='revealed';});
+    if(rev)return 'Turf Week '+rev.week_number+' revealed — see the crowns';
+    return '';
+  }catch(e){return '';}
+}
+function refreshBannerSlot(){
+  try{updateActivityBadge();}catch(e){}
+  try{
+    var slot=document.getElementById('bannerSlot'),txt=document.getElementById('bannerSlotText'),btn=document.getElementById('bannerSlotBtn'),dis=document.getElementById('bannerSlotDismiss');
+    if(!slot||!txt||!btn)return;
+    if(!btn.dataset.bound){
+      btn.dataset.bound='1';
+      btn.addEventListener('click',function(){try{if(_bannerCurrent&&_bannerCurrent.action)_bannerCurrent.action();}catch(e){}});
+      if(dis)dis.addEventListener('click',function(e){e.stopPropagation();try{if(_bannerCurrent)_bannerDismissed[_bannerCurrent.key]=true;slot.classList.add('hidden');}catch(_){}});
+    }
+    var show=function(key,text,action){
+      if(!text||_bannerDismissed[key]){slot.classList.add('hidden');_bannerCurrent=null;return;}
+      _bannerCurrent={key:key,action:action};
+      txt.textContent=text;
+      slot.classList.remove('hidden');
+    };
+    var pend=pendingRequestPins();
+    if(pend.length){
+      var total=pend.reduce(function(s,x){return s+x.count;},0);
+      show('pending:'+pend.map(function(x){return x.pin.id;}).join(','),total+(total===1?' pending join request':' pending join requests')+' — review',function(){showScreen('messages');});
+      return;
+    }
+    var wrap=wrapupPinsNeeding();
+    if(wrap.length){
+      var p0=wrap[0];
+      show('wrapup:'+p0.id,'Wrap up '+(p0.title||p0.location||'your hangout'),function(){showScreen('map');try{checkWrapupCard();}catch(e){}});
+      return;
+    }
+    turfStageInfo(function(text,key){
+      if(text)show('turf:'+(key||'season'),text,function(){showScreen('engine-b');});
+      else if(!_bannerCurrent)slot.classList.add('hidden');
+    });
+  }catch(e){}
+}
+var _activityTagsLoading=false;
+function buildActivityItems(){
+  var items=[];
+  try{
+    pendingRequestPins().forEach(function(x){
+      items.push({text:x.count+(x.count===1?' person asked':' people asked')+' to join '+(x.pin.title||x.pin.location||'your hook'),action:(function(id){return function(){closeActivity();showScreen('map');try{openPinDetail(id);}catch(e){}};})(x.pin.id)});
+    });
+    wrapupPinsNeeding().forEach(function(p){
+      items.push({text:'Wrap up '+(p.title||p.location||'your hangout'),action:function(){closeActivity();showScreen('map');try{checkWrapupCard();}catch(e){}}});
+    });
+    try{
+      var me=myUid();var logs=window._memoryLogsCache||[];
+      var tagged=logs.filter(function(l){return l&&me&&l.tagged_user_id===me;});
+      if(tagged.length)items.push({text:'You are tagged in '+tagged.length+(tagged.length===1?' memory':' memories'),action:function(){closeActivity();showScreen('profile');}});
+    }catch(e){}
+    turfStageInfo(function(text){
+      if(text)items.push({text:text,action:function(){closeActivity();showScreen('engine-b');}});
+    });
+  }catch(e){}
+  return items;
+}
+function updateActivityBadge(){
+  try{
+    var b=document.getElementById('activityBadge');if(!b)return;
+    var n=buildActivityItems().length;
+    b.textContent=String(n);
+    b.classList.toggle('hidden',!(n>0));
+    var btn=document.getElementById('activityBtn');
+    if(btn)btn.setAttribute('aria-label',n>0?('Activity, '+n+' item'+(n===1?'':'s')):'Activity');
+  }catch(e){}
+  try{
+    if(isSignedIn()&&!_activityTagsLoading&&!(window._memoryLogsCache&&window._memoryLogsCache.length)&&window.EtieCloud&&window.EtieCloud.fetchMyMemories){
+      _activityTagsLoading=true;
+      window.EtieCloud.fetchMyMemories(function(logs){_activityTagsLoading=false;try{window._memoryLogsCache=dedupeMemories(logs);}catch(e){}updateActivityBadge();});
+    }
+  }catch(e){}
+}
+function openActivity(){
+  try{
+    if(!requireSignIn('Sign in with Google to see your activity.'))return;
+    var panel=document.getElementById('activityPanel');if(!panel)return;
+    closeGlobalSearch();
+    var list=document.getElementById('activityList');list.innerHTML='';
+    var items=buildActivityItems();
+    if(!items.length){
+      var em=document.createElement('div');em.className='mobile-sheet-empty';em.textContent='Nothing new right now.';list.appendChild(em);
+    }else{
+      items.forEach(function(it){
+        var b=document.createElement('button');b.type='button';b.className='activity-item';b.textContent=it.text;
+        b.addEventListener('click',function(){try{it.action();}catch(e){}});
+        list.appendChild(b);
+      });
+    }
+    panel.classList.remove('hidden');
+    updateActivityBadge();
+  }catch(e){}
+}
+function closeActivity(){try{var p=document.getElementById('activityPanel');if(p)p.classList.add('hidden');}catch(e){}}
+var _searchTimer=null;
+function openGlobalSearch(){
+  try{
+    var panel=document.getElementById('globalSearchPanel');if(!panel)return;
+    closeActivity();
+    panel.classList.remove('hidden');
+    var inp=document.getElementById('globalSearchInput');if(inp){inp.value='';if(!inp.dataset.bound){inp.dataset.bound='1';inp.addEventListener('input',function(){var v=inp.value;if(_searchTimer)clearTimeout(_searchTimer);_searchTimer=setTimeout(function(){runGlobalSearch(v);},200);});}setTimeout(function(){try{inp.focus();}catch(e){}},60);}
+    runGlobalSearch('');
+  }catch(e){}
+}
+function closeGlobalSearch(){try{var p=document.getElementById('globalSearchPanel');if(p)p.classList.add('hidden');}catch(e){}}
+function globalSearchRow(text,sub,action){
+  var b=document.createElement('button');b.type='button';b.className='search-row';
+  var t=document.createElement('span');t.className='search-row-main';t.textContent=text;b.appendChild(t);
+  if(sub){var s=document.createElement('span');s.className='search-row-sub';s.textContent=sub;b.appendChild(s);}
+  b.addEventListener('click',function(){try{action();}catch(e){}});
+  return b;
+}
+function runGlobalSearch(q){
+  try{
+    var box=document.getElementById('globalSearchResults');if(!box)return;
+    box.innerHTML='';
+    q=String(q||'').trim().toLowerCase();
+    var section=function(title){
+      var h=document.createElement('div');h.className='search-section';h.textContent=title;box.appendChild(h);
+    };
+    // Places (7 Turf places, always listed when query is empty)
+    var places=window.ETIE_ENGINE_B_PLACES||[];
+    var pHits=places.filter(function(p){return !q||String(p.name||'').toLowerCase().indexOf(q)>-1;});
+    if(pHits.length){
+      section('Places');
+      pHits.forEach(function(p){
+        box.appendChild(globalSearchRow(p.name,'Turf place',function(){
+          closeGlobalSearch();showScreen('map');try{openPlacePanel(p.id);}catch(e){}
+        }));
+      });
+    }
+    // Activities (only hooks already visible on your map — no new visibility)
+    if(q){
+      var aHits=(visibleMapPins()||[]).filter(function(p){
+        var hay=String(p.title||'')+' '+String(p.location||'')+' '+String(p.category||'');
+        return hay.toLowerCase().indexOf(q)>-1;
+      }).slice(0,8);
+      if(aHits.length){
+        section('Activities');
+        aHits.forEach(function(p){
+          box.appendChild(globalSearchRow(p.title||p.location||'Hook',p.location||'',function(){
+            closeGlobalSearch();showScreen('map');try{openPinDetail(p.id);}catch(e){}
+          }));
+        });
+      }
+    }else{
+      var hint=document.createElement('div');hint.className='mobile-sheet-empty';hint.textContent='Type to search activities and people.';box.appendChild(hint);
+    }
+    // People (existing people search; needs sign-in)
+    if(q&&q.length>=2&&window.EtieCloud&&window.EtieCloud.searchPeople&&isSignedIn()){
+      window.EtieCloud.searchPeople(q,function(list){
+        try{
+          if(!list||!list.length)return;
+          section('People');
+          list.slice(0,8).forEach(function(u){
+            box.appendChild(globalSearchRow(u.name,u.city||'',function(){
+              closeGlobalSearch();showScreen('map');
+              var mine=(visibleMapPins()||[]).filter(function(p){return p.authorId===u.user_id;});
+              if(mine.length){try{openPinDetail(mine[0].id);}catch(e){}}
+              else toast('No visible hooks from '+u.name+' on the map right now.');
+            }));
+          });
+        }catch(e){}
+      });
+    }
+  }catch(e){}
+}
 
 var ETIE_AVAIL_YM=null, ETIE_AVAIL_DRAG=null;
 
@@ -828,7 +1080,7 @@ window.ETIE_ADMINS=['kan.ethan.cy@gmail.com'];
 function debugGroupsEnabled(){try{return new URLSearchParams(window.location.search).get('debugGroups')==='1';}catch(e){return false;}}
 function isEtieAdmin(){try{var s=window.EtieCloud&&window.EtieCloud.getSession&&window.EtieCloud.getSession();var em=s&&s.user&&s.user.email;if(em&&window.ETIE_ADMINS.indexOf(em.toLowerCase())!==-1)return true;}catch(e){} try{var q=new URLSearchParams(window.location.search).get('admin');if(q==='1'&&localStorage.getItem('etie-admin-unlock')==='1')return true;}catch(e){} return false;}
 function canManagePin(p){try{var myId=myUid();if(myId&&p&&p.authorId&&myId===p.authorId)return true;}catch(e){}return false;}
-function updateAdminVisibility(){try{var b=document.getElementById('adminBtn');if(b)b.style.display=isEtieAdmin()?'':'none';if(!isEtieAdmin())closeAdmin();}catch(e){}}
+function updateAdminVisibility(){try{var b=document.getElementById('adminBtn');if(b)b.style.display=isEtieAdmin()?'':'none';var m=document.getElementById('navAdminBtn');if(m)m.style.display=isEtieAdmin()?'':'none';if(!isEtieAdmin())closeAdmin();}catch(e){}}
 function openAdmin(){if(!isEtieAdmin()){toast('Admin restricted.');return;}try{var o=document.getElementById('adminOverlay');if(o)o.classList.remove('hidden');}catch(e){} try{ refreshAdminLive(); }catch(e){} try{ renderSidequestHistory(); }catch(e){} try{ renderManageChallengesAdmin(); }catch(e){} try{ renderChallengeReportsAdmin(); }catch(e){} try{ renderBlockedUsersAdmin(); }catch(e){}}
 function closeAdmin(){try{var o=document.getElementById('adminOverlay');if(o)o.classList.add('hidden');}catch(e){}}
 function toggleAdmin(){if(!isEtieAdmin()){toast('Admin restricted.');return;}try{var o=document.getElementById('adminOverlay');if(!o)return;if(o.classList.contains('hidden'))openAdmin();else closeAdmin();}catch(e){}}

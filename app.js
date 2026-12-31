@@ -1073,6 +1073,75 @@ function runGlobalSearch(q){
   }catch(e){}
 }
 
+// ===== Phase 2 (mobile-first refactor): layers sheet over existing map modes =====
+var _turfOverlayOn=false,_layersMemLoading=false;
+function turfSeasonExists(cb){
+  try{turfStageInfo(function(text){cb(!!text);});}catch(e){try{cb(false);}catch(_){}}
+}
+function syncLayersSheetUI(){
+  try{
+    var h=document.getElementById('layerToggleHooks'),m=document.getElementById('layerToggleMemories'),t=document.getElementById('layerToggleTurf');
+    if(h)h.setAttribute('aria-checked',_mapMode==='hooks'?'true':'false');
+    if(m)m.setAttribute('aria-checked',_mapMode==='memories'?'true':'false');
+    if(t)t.setAttribute('aria-checked',(_turfOverlayOn||_mapMode==='engine-b')?'true':'false');
+    var hc=document.getElementById('layerCountHooks');if(hc)hc.textContent=String((visibleMapPins()||[]).length);
+    var mc=document.getElementById('layerCountMemories');if(mc)mc.textContent=String((window._memoryLogsCache||[]).length);
+    var at=document.getElementById('layersActiveText');
+    if(at)at.textContent=_mapMode==='engine-b'?'Showing Turf mode':('Showing '+(_mapMode==='memories'?'Memories':'Hooks')+(_turfOverlayOn?' + Turf places':''));
+    turfSeasonExists(function(exists){try{if(t)t.style.display=exists?'':'none';}catch(e){}});
+  }catch(e){}
+}
+function openLayersSheet(){
+  try{
+    var panel=document.getElementById('layersPanel');if(!panel)return;
+    closeActivity();closeGlobalSearch();
+    panel.classList.remove('hidden');
+    syncLayersSheetUI();
+    try{
+      if(isSignedIn()&&!_layersMemLoading&&!(window._memoryLogsCache&&window._memoryLogsCache.length)&&window.EtieCloud&&window.EtieCloud.fetchMyMemories){
+        _layersMemLoading=true;
+        window.EtieCloud.fetchMyMemories(function(logs){_layersMemLoading=false;try{window._memoryLogsCache=dedupeMemories(logs);}catch(e){}syncLayersSheetUI();});
+      }
+    }catch(e){}
+  }catch(e){}
+}
+function closeLayersSheet(){try{var p=document.getElementById('layersPanel');if(p)p.classList.add('hidden');}catch(e){}}
+function setPrimaryLayer(layer){
+  try{
+    setMapMode(layer==='memories'?'memories':'hooks');
+    if(_turfOverlayOn){try{renderEngineBTerritories();}catch(e){}}
+    syncLayersSheetUI();
+    closeLayersSheet();
+  }catch(e){}
+}
+function toggleTurfLayer(){
+  try{
+    if(_mapMode==='engine-b'&&!_turfOverlayOn){
+      // Leaving Turf mode via the overlay toggle: clear rings, back to Hooks.
+      _turfOverlayOn=false;
+      try{clearEngineBTerritories();}catch(e){}
+      setMapMode('hooks');
+    }else{
+      _turfOverlayOn=!_turfOverlayOn;
+      if(_turfOverlayOn){try{renderEngineBTerritories();}catch(e){}}
+      else{try{clearEngineBTerritories();}catch(e){}}
+    }
+    syncLayersSheetUI();
+  }catch(e){}
+}
+function mapCatSvg(cat){
+  try{
+    var c=String(cat||'').toLowerCase();var inner='';
+    if(/photo|picture|camera/.test(c))inner='<rect x="3" y="7" width="18" height="13" rx="2"/><circle cx="12" cy="13" r="3.5"/><path d="M8 7l1.5-2.5h5L16 7"/>';
+    else if(/sport|ball|mbappe|lebron/.test(c))inner='<circle cx="12" cy="12" r="8"/><path d="M12 8.2 14.8 10l-1 3.2h-3.6l-1-3.2z"/>';
+    else if(/headphone|walking|music|letterboxd|film|movie/.test(c))inner='<path d="M4 15v-2a8 8 0 0 1 16 0v2"/><rect x="3" y="14" width="4" height="7" rx="2"/><rect x="17" y="14" width="4" height="7" rx="2"/>';
+    else if(/night|alcohol|party|bar/.test(c))inner='<path d="M20 13.5A8.5 8.5 0 1 1 10.5 4a7 7 0 0 0 9.5 9.5z"/>';
+    else if(/food|coffee|cuppa|drink|cafe|eat|hungry/.test(c))inner='<path d="M5 8h11v6a5 5 0 0 1-5 5H10a5 5 0 0 1-5-5z"/><path d="M16 10h2a2.5 2.5 0 0 1 0 5h-2"/><path d="M8 3v2M12 3v2"/>';
+    else inner='<circle cx="12" cy="12" r="3.2"/><circle cx="12" cy="12" r="8"/>';
+    return '<svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+inner+'</svg>';
+  }catch(e){return '';}
+}
+
 var ETIE_AVAIL_YM=null, ETIE_AVAIL_DRAG=null;
 
 
@@ -5070,7 +5139,7 @@ function renderMapPins(){
           var el=document.createElement('div');
           el.className='echo-marker';
           el.style.cssText='width:32px;height:32px;border-radius:50%;background:rgba(139,92,246,.2);border:2px solid #8b5cf6;display:flex;align-items:center;justify-content:center;font-size:14px;cursor:pointer;animation:echoPulse 2s ease-in-out infinite;';
-          el.innerHTML='\ud83d\udd12';
+          el.innerHTML='<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="color:var(--violet)" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>';
           var mk=new maplibregl.Marker({element:el,anchor:'center'}).setLngLat([coords[1],coords[0]]).addTo(_map);
           mk.getElement().addEventListener('click',function(e){try{e.stopPropagation();}catch(_){} _pinJustClicked=true;setTimeout(function(){_pinJustClicked=false;},300); openPinDetail(p.id);});
           _pinMarkers.push(mk);
@@ -5089,7 +5158,7 @@ function renderMapPins(){
         var colorClass=isMe?'me':prole;
         var el=document.createElement('div');
         el.className='sq-pin sq-pin-'+colorClass+(fresh||'')+(expired||'');
-        el.innerHTML=mapCatEmoji(p.category);
+        el.innerHTML=mapCatSvg(p.category);
         el.style.width='36px';el.style.height='36px';el.style.display='flex';el.style.alignItems='center';el.style.justifyContent='center';el.style.fontSize='18px';
         var mk=new maplibregl.Marker({element:el,anchor:'center'}).setLngLat([coords[1],coords[0]]).addTo(_map);
         mk.getElement().addEventListener('click',function(e){try{e.stopPropagation();}catch(_){} _pinJustClicked=true;setTimeout(function(){_pinJustClicked=false;},300); (function(id){return function(){openPinDetail(id);};})(p.id)();});
@@ -5122,7 +5191,7 @@ function renderMapPins(){
           var colorClass=isMe?'me':prole;
           var el=document.createElement('div');
           el.className='sq-pin sq-pin-'+colorClass+(fresh||'')+(expired||'');
-          el.innerHTML=mapCatEmoji(p.category);
+          el.innerHTML=mapCatSvg(p.category);
           el.style.width='36px';el.style.height='36px';el.style.display='flex';el.style.alignItems='center';el.style.justifyContent='center';el.style.fontSize='18px';
           var offsetLat=center[0]+(radius/111000)*Math.cos(angle);
           var offsetLng=center[1]+(radius/111000)*Math.sin(angle)/Math.cos(center[0]*Math.PI/180);

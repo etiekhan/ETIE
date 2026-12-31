@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Syne:wght@700;800&family=DM+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
 <!-- Phase 1: split from single-file prototype, no visual changes -->
-  <link rel="stylesheet" href="styles.css?v=107">
+  <link rel="stylesheet" href="styles.css?v=108">
 <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css">
 </head>
 <body>
@@ -77,35 +77,36 @@
       <div class="map-foot"><span class="muted small" id="mapPinCount"></span><span class="muted small" id="mapTapHint">Click the map to drop a pin and tell travellers what you can show them.</span></div>
     </div>
     <div class="map-credit">© MapTiler © OpenStreetMap contributors</div>
-    <div id="areaSidebar">
-  <div class="area-showme">SHOW ME</div>
-  <div class="area-mode-toggle">
-    <button class="area-mode-btn active" id="areaTabHooks" onclick="setMapMode('hooks')" aria-pressed="true">
-      <span class="area-mode-icon">🪝</span>
-      <span class="area-mode-label">Hooks</span>
-      <span class="area-mode-desc">People going out</span>
-    </button>
-    <button class="area-mode-btn" id="areaTabMem" onclick="setMapMode('memories')" aria-pressed="false">
-      <span class="area-mode-icon">📸</span>
-      <span class="area-mode-label">Memories</span>
-      <span class="area-mode-desc">Where you've been</span>
-    </button>
-  </div>
-  <div class="area-section">
-    <div class="area-section-head">Areas</div>
-    <div class="area-section-caption">Places with connections</div>
-    <div class="area-actions">
-      <button class="area-action-btn" onclick="toggleGlobalView()" aria-label="Worldwide view">Worldwide</button>
-      <button class="area-action-btn" onclick="flyToArea(getAnchor().lat,getAnchor().lng,getAnchor().label||'Back home.')" aria-label="Current city">Current city</button>
-      <button class="area-action-btn" onclick="closeAvatarMenu();showScreen('profile');gotoProfileStep(1);" aria-label="Add area">+ Add area</button>
-    </div>
-    <div id="areaList"></div>
-  </div>
-</div>
+    <button type="button" id="layersBtn" class="map-circle-btn" onclick="openLayersSheet()" aria-label="Map layers"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 2 9 5-9 5-9-5z"/><path d="m3 12 9 5 9-5"/><path d="m3 17 9 5 9-5"/></svg></button>
   </div>
 </section>
 
 
+<div id="layersPanel" class="mobile-sheet hidden" role="dialog" aria-label="Map layers">
+  <div class="mobile-sheet-head"><h2>Layers</h2><button type="button" class="icon-btn" onclick="closeLayersSheet()" aria-label="Close layers"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></button></div>
+  <div id="layersActiveText" class="layers-active-text"></div>
+  <button type="button" class="layer-row" id="layerToggleHooks" role="switch" aria-checked="true" onclick="setPrimaryLayer('hooks')" aria-label="Show hooks layer">
+    <span class="layer-swatch sw-hook" aria-hidden="true"></span>
+    <span class="layer-row-text"><span class="layer-row-main">Hooks</span><span class="layer-row-sub">People going out · <span id="layerCountHooks">0</span></span></span>
+    <span class="layer-switch" aria-hidden="true"></span>
+  </button>
+  <button type="button" class="layer-row" id="layerToggleMemories" role="switch" aria-checked="false" onclick="setPrimaryLayer('memories')" aria-label="Show memories layer">
+    <span class="layer-swatch sw-mem" aria-hidden="true"></span>
+    <span class="layer-row-text"><span class="layer-row-main">Memories</span><span class="layer-row-sub">Where you've been · <span id="layerCountMemories">0</span></span></span>
+    <span class="layer-switch" aria-hidden="true"></span>
+  </button>
+  <button type="button" class="layer-row" id="layerToggleTurf" role="switch" aria-checked="false" onclick="toggleTurfLayer()" aria-label="Show Turf places layer" style="display:none;">
+    <span class="layer-swatch sw-turf" aria-hidden="true"></span>
+    <span class="layer-row-text"><span class="layer-row-main">Turf places</span><span class="layer-row-sub">Central territory · 7 places</span></span>
+    <span class="layer-switch" aria-hidden="true"></span>
+  </button>
+  <div class="search-section">Legend</div>
+  <div class="layers-legend">
+    <div class="layers-legend-row"><span class="layer-swatch sw-hook" aria-hidden="true"></span><span>Hooks — round pins</span></div>
+    <div class="layers-legend-row"><span class="layer-swatch sw-mem" aria-hidden="true"></span><span>Memories — square photo markers</span></div>
+    <div class="layers-legend-row"><span class="layer-swatch sw-turf" aria-hidden="true"></span><span>Turf places — outlined territories</span></div>
+  </div>
+</div>
 <div id="activityPanel" class="mobile-sheet hidden" role="dialog" aria-label="Activity">
   <div class="mobile-sheet-head"><h2>Activity</h2><button type="button" class="icon-btn" onclick="closeActivity()" aria-label="Close activity"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></button></div>
   <div id="activityList"></div>
@@ -644,7 +645,7 @@
   <script src="map-style.js"></script>
   <script src="time-stamps.js?v=2"></script>
   <script src="data/engine-b-places.js?v=1"></script>
-  <script src="app.js?v=242"></script>
+  <script src="app.js?v=243"></script>
   <script src="supabase-sync.js?v=147"></script>
 </body>
 </html>

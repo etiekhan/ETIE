@@ -1831,3 +1831,9 @@ body.has-open-card .map-foot { display: none; }
    them, and the avatar menu must stay reachable on short screens. */
 .overlay-panel,.mobile-sheet,.eb-place-sheet{overscroll-behavior:contain;}
 .avatar-dropdown{max-height:calc(100dvh - 84px);overflow-y:auto;overscroll-behavior:contain;}
+/* Mobile sheets float above the bottom nav (and clear its height) so their
+   bottom rows are never hidden behind the nav or Safari toolbar. */
+@media (max-width:760px){
+  .mobile-sheet{left:10px;right:10px;bottom:calc(72px + env(safe-area-inset-bottom));border-bottom:1px solid var(--glass-border-strong);border-radius:22px;max-height:calc(100dvh - 176px);touch-action:pan-y;}
+  #engine-b.overlay-panel{padding-bottom:calc(72px + env(safe-area-inset-bottom));}
+}

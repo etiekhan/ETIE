@@ -4746,6 +4746,20 @@ function reverseLabel(lat,lng,cb){
     }).catch(function(){cb(null);});
   }catch(e){cb(null);}
 }
+function locateMe(){
+  try{
+    if(!_map){toast('Map not ready yet.');return;}
+    if(!navigator.geolocation){toast('Location unavailable on this device.');return;}
+    navigator.geolocation.getCurrentPosition(function(pos){
+      try{
+        var lat=pos.coords.latitude,lng=pos.coords.longitude;
+        try{ETIE.lastFix={lat:lat,lng:lng};}catch(e){}
+        try{var d=haversineKm(lat,lng,HK_HOME[0],HK_HOME[1]);applyDerivedRole(d<=50?'local':'traveller','gps');}catch(e){}
+        try{_map.flyTo({center:[lng,lat],zoom:15,duration:(typeof engineBReduceMotion==='function'&&engineBReduceMotion())?0:1000});}catch(e){}
+      }catch(e){}
+    },function(){toast('Could not get your location — check Safari Settings > Privacy > Location Services for this site.');},{timeout:9000,maximumAge:60000});
+  }catch(e){toast('Could not get your location.');}
+}
 function locateUser(){
   try{
     if(!navigator.geolocation){applyDerivedRole(null,'unavailable');return;}

@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Syne:wght@700;800&family=DM+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
 <!-- Phase 1: split from single-file prototype, no visual changes -->
-  <link rel="stylesheet" href="styles.css?v=111">
+  <link rel="stylesheet" href="styles.css?v=112">
 <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css">
 </head>
 <body>
@@ -78,7 +78,7 @@
     </div>
     <div class="map-credit">© MapTiler © OpenStreetMap contributors</div>
     <button type="button" id="layersBtn" class="map-circle-btn" onclick="openLayersSheet()" aria-label="Map layers"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 2 9 5-9 5-9-5z"/><path d="m3 12 9 5 9-5"/><path d="m3 17 9 5 9-5"/></svg></button>
-    <button type="button" id="locateBtn" class="map-circle-btn locate-btn" onclick="locateUser()" aria-label="Go to my location"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/><circle cx="12" cy="12" r="8"/></svg></button>
+    <button type="button" id="locateBtn" class="map-circle-btn locate-btn" onclick="locateMe()" aria-label="Go to my location"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/><circle cx="12" cy="12" r="8"/></svg></button>
   </div>
 </section>
 
@@ -652,7 +652,7 @@
   <script src="map-style.js"></script>
   <script src="time-stamps.js?v=2"></script>
   <script src="data/engine-b-places.js?v=1"></script>
-  <script src="app.js?v=247"></script>
+  <script src="app.js?v=248"></script>
   <script src="supabase-sync.js?v=147"></script>
 </body>
 </html>

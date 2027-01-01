@@ -1142,6 +1142,78 @@ function mapCatSvg(cat){
   }catch(e){return '';}
 }
 
+// ===== Phase 3 (mobile-first refactor): contextual tap sheet, first-time tip =====
+var _mapTipSeen=false,_tapCtx=null;
+function isTouchMap(){try{return window.matchMedia('(pointer: coarse)').matches||('ontouchstart' in window);}catch(e){return false;}}
+function initMapFirstTip(){
+  try{
+    var tip=document.getElementById('mapFirstTip');if(!tip)return;
+    if(!tip.dataset.bound){
+      tip.dataset.bound='1';
+      var d=document.getElementById('mapFirstTipDismiss');
+      if(d)d.addEventListener('click',function(){try{localStorage.setItem('etie-map-tip-seen','1');}catch(e){}_mapTipSeen=true;tip.classList.add('hidden');});
+    }
+    var seen=_mapTipSeen;
+    try{seen=seen||localStorage.getItem('etie-map-tip-seen')==='1';}catch(e){}
+    tip.classList.toggle('hidden',!!seen);
+  }catch(e){}
+}
+function resolveTapTurf(lat,lng,cb){
+  try{
+    var place=null;
+    try{if(window.ETIE_ENGINE_B&&ETIE_ENGINE_B.findPlaceForPoint)place=ETIE_ENGINE_B.findPlaceForPoint(lng,lat);}catch(e){}
+    if(!place){cb(null,null);return;}
+    var done=function(seasonId,weeks){
+      try{
+        var w=(weeks||[]).find(function(x){return x.status==='entries_open';});
+        if(w&&seasonId){try{_ebSeasonId=seasonId;_ebWeeks=weeks;}catch(e){}cb(place,{seasonId:seasonId,weekNumber:w.week_number});}
+        else cb(place,null);
+      }catch(e){cb(place,null);}
+    };
+    var cs=null,cw=null;
+    try{cs=(typeof _ebSeasonId!=='undefined')?_ebSeasonId:null;}catch(e){}
+    try{cw=(typeof _ebWeeks!=='undefined')?_ebWeeks:null;}catch(e){}
+    if(cs&&cw&&cw.length){done(cs,cw);return;}
+    if(typeof engineBFetchSeasons!=='function'||typeof engineBFetchWeeks!=='function'){cb(place,null);return;}
+    engineBFetchSeasons(function(seasons){
+      try{
+        var s=(seasons||[]).find(function(x){return x.status==='active';});
+        if(!s){cb(place,null);return;}
+        engineBFetchWeeks(s.id,function(weeks){done(s.id,weeks||[]);});
+      }catch(e){cb(place,null);}
+    });
+  }catch(e){try{cb(null,null);}catch(_){}}
+}
+function wireTapContextButtons(){
+  try{
+    var hook=document.getElementById('tapCtxHook'),mem=document.getElementById('tapCtxMemory'),turf=document.getElementById('tapCtxTurf');
+    if(hook&&!hook.dataset.bound){hook.dataset.bound='1';hook.addEventListener('click',function(){try{if(!_tapCtx)return;closeTapContextSheet();window._pendingDropGuess='Near '+_tapCtx.label;openDropHook();}catch(e){}});}
+    if(mem&&!mem.dataset.bound){mem.dataset.bound='1';mem.addEventListener('click',function(){try{if(!_tapCtx)return;var c=_tapCtx;closeTapContextSheet();openLogSheet(null,{lat:c.lat,lng:c.lng,label:c.label});}catch(e){}});}
+    if(turf&&!turf.dataset.bound){turf.dataset.bound='1';turf.addEventListener('click',function(){try{if(!_tapCtx||!_tapCtx.seasonId)return;var c=_tapCtx;closeTapContextSheet();openEngineBSubmissionFromScreen(c.seasonId,c.weekNumber);}catch(e){}});}
+  }catch(e){}
+}
+function openTapContextSheet(lat,lng){
+  try{
+    var panel=document.getElementById('tapContextSheet');if(!panel)return;
+    closeLayersSheet();closeActivity();closeGlobalSearch();
+    var label='';try{label=nearestDistrictLabel(lat,lng);}catch(e){}
+    _tapCtx={lat:lat,lng:lng,label:label,seasonId:null,weekNumber:null,place:null};
+    wireTapContextButtons();
+    var t=document.getElementById('tapContextTitle');if(t)t.textContent=label||'This spot';
+    var turfBtn=document.getElementById('tapCtxTurf');if(turfBtn)turfBtn.classList.add('hidden');
+    panel.classList.remove('hidden');
+    resolveTapTurf(lat,lng,function(place,info){
+      try{
+        if(!_tapCtx||!place||!info)return;
+        _tapCtx.place=place;_tapCtx.seasonId=info.seasonId;_tapCtx.weekNumber=info.weekNumber;
+        var sub=document.getElementById('tapCtxTurfSub');if(sub)sub.textContent=place.name+' · Week '+info.weekNumber;
+        if(turfBtn)turfBtn.classList.remove('hidden');
+      }catch(e){}
+    });
+  }catch(e){}
+}
+function closeTapContextSheet(){try{var p=document.getElementById('tapContextSheet');if(p)p.classList.add('hidden');}catch(e){}}
+
 var ETIE_AVAIL_YM=null, ETIE_AVAIL_DRAG=null;
 
 
@@ -4784,12 +4856,13 @@ function initHKMap(){
         opts.style = style;
         _map = new maplibregl.Map(opts);
         if(!_map)return;
-        _map.addControl(new maplibregl.NavigationControl({showCompass:false}),'bottom-right');
+        _map.addControl(new maplibregl.NavigationControl({showCompass:false,showZoom:!isTouchMap()}),'bottom-right');
         _map.on('click',onMapTap);
         _map.on('load',function(){
           renderMapFilter();
           try{renderMapPins();}catch(e){}
           try{renderAlbanyLorePin(_map);}catch(e){}
+        try{initMapFirstTip();}catch(e){}
         });
       });
     } else {
@@ -4797,12 +4870,13 @@ function initHKMap(){
       if(!opts.style){showMapConfigError('hkMap');return;}
       _map = new maplibregl.Map(opts);
       if(!_map)return;
-      _map.addControl(new maplibregl.NavigationControl({showCompass:false}),'bottom-right');
+      _map.addControl(new maplibregl.NavigationControl({showCompass:false,showZoom:!isTouchMap()}),'bottom-right');
       _map.on('click',onMapTap);
       _map.on('load',function(){
         renderMapFilter();
         try{renderMapPins();}catch(e){}
         try{renderAlbanyLorePin(_map);}catch(e){}
+        try{initMapFirstTip();}catch(e){}
       });
     }
   }catch(e){}
@@ -4825,12 +4899,8 @@ function onMapTap(e){
       toast('Tap a coloured territory to open its panel.');
       return;
     }
-    if(_mapMode==='memories'){
-      try{openLogSheet(null,{lat:lat,lng:lng,label:nearestDistrictLabel(lat,lng)});}catch(_){}
-      return;
-    }
-    window._pendingDropGuess='Near '+nearestDistrictLabel(lat,lng);
-    openDropHook();
+    try{openTapContextSheet(lat,lng);}catch(_){}
+    return;
   }catch(err){}
 }
 function renderMapFilter(){

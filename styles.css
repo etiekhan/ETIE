@@ -1796,3 +1796,10 @@ body.has-open-card .map-foot { display: none; }
 .layers-legend-row{display:flex;align-items:center;gap:12px;font-size:13px;color:var(--text);}
 .layers-legend-row .layer-swatch{width:24px;height:24px;}
 @media (prefers-reduced-motion: reduce){.layer-switch,.layer-switch::after{transition:none;}}
+
+/* ===== Phase 3 (mobile-first refactor): first-time tip, locate button, tap sheet ===== */
+.map-first-tip{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(82px + env(safe-area-inset-bottom));z-index:var(--z-filter);display:flex;align-items:center;gap:6px;max-width:92vw;background:var(--glass);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border:1px solid var(--glass-border-strong);border-radius:999px;padding:4px 6px 4px 16px;font-size:13px;color:var(--text);box-shadow:0 8px 24px rgba(0,0,0,.4);pointer-events:auto;}
+.map-first-tip.hidden{display:none;}
+.map-first-tip-dismiss{flex:none;width:44px;height:44px;display:inline-flex;align-items:center;justify-content:center;background:none;border:0;border-radius:50%;color:var(--muted);cursor:pointer;}
+.locate-btn{bottom:calc(148px + env(safe-area-inset-bottom));}
+#tapCtxTurf.hidden{display:none;}

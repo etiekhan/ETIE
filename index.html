@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Syne:wght@700;800&family=DM+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
 <!-- Phase 1: split from single-file prototype, no visual changes -->
-  <link rel="stylesheet" href="styles.css?v=108">
+  <link rel="stylesheet" href="styles.css?v=109">
 <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css">
 </head>
 <body>
@@ -74,14 +74,21 @@
       <div id="mapEmptyBanner" class="map-empty hidden">No pins here yet. Be the first.</div>
     </div>
     <div id="bottomActions">
-      <div class="map-foot"><span class="muted small" id="mapPinCount"></span><span class="muted small" id="mapTapHint">Click the map to drop a pin and tell travellers what you can show them.</span></div>
+      <div id="mapFirstTip" class="map-first-tip hidden"><span>Tap the map to add a hook or memory.</span><button type="button" id="mapFirstTipDismiss" class="map-first-tip-dismiss" aria-label="Dismiss tip"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></button></div>
     </div>
     <div class="map-credit">© MapTiler © OpenStreetMap contributors</div>
     <button type="button" id="layersBtn" class="map-circle-btn" onclick="openLayersSheet()" aria-label="Map layers"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 2 9 5-9 5-9-5z"/><path d="m3 12 9 5 9-5"/><path d="m3 17 9 5 9-5"/></svg></button>
+    <button type="button" id="locateBtn" class="map-circle-btn locate-btn" onclick="locateUser()" aria-label="Go to my location"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/><circle cx="12" cy="12" r="8"/></svg></button>
   </div>
 </section>
 
 
+<div id="tapContextSheet" class="mobile-sheet hidden" role="dialog" aria-label="Add something at this spot">
+  <div class="mobile-sheet-head"><h2 id="tapContextTitle">This spot</h2><button type="button" class="icon-btn" onclick="closeTapContextSheet()" aria-label="Close"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></button></div>
+  <button type="button" class="activity-item" id="tapCtxHook">Create a Hook</button>
+  <button type="button" class="activity-item" id="tapCtxMemory">Add a Memory</button>
+  <button type="button" class="activity-item hidden" id="tapCtxTurf"><span><span id="tapCtxTurfMain">Enter this week's round</span><br><span id="tapCtxTurfSub" class="search-row-sub"></span></span></button>
+</div>
 <div id="layersPanel" class="mobile-sheet hidden" role="dialog" aria-label="Map layers">
   <div class="mobile-sheet-head"><h2>Layers</h2><button type="button" class="icon-btn" onclick="closeLayersSheet()" aria-label="Close layers"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></button></div>
   <div id="layersActiveText" class="layers-active-text"></div>
@@ -645,7 +652,7 @@
   <script src="map-style.js"></script>
   <script src="time-stamps.js?v=2"></script>
   <script src="data/engine-b-places.js?v=1"></script>
-  <script src="app.js?v=243"></script>
+  <script src="app.js?v=244"></script>
   <script src="supabase-sync.js?v=147"></script>
 </body>
 </html>

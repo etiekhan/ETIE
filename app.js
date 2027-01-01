@@ -6336,7 +6336,7 @@ function renderEngineBTerritories(){
     if(!window.maplibregl||!_map)return;
     var _gen=++_ebTerritoryGen;
     clearEngineBTerritories();
-    var draw=function(holderByPlace,stateByPlace,nameByUser){
+    var draw=function(holderByPlace,stateByPlace,nameByUser,eligibleByWeek){
       if(_gen!==_ebTerritoryGen)return; // superseded by a newer render
       var places=window.ETIE_ENGINE_B_PLACES||[];
       places.forEach(function(place){
@@ -6384,7 +6384,9 @@ function renderEngineBTerritories(){
             var cLat=coords.reduce(function(s,c){return s+c[1];},0)/coords.length;
             var pill=document.createElement('div');
             pill.className='eb-crown-pill';
-            pill.textContent='♛ '+engineBDisplayName(nameByUser[holder.user_id]);
+            var _showName=!!(eligibleByWeek&&holder.week_number!=null&&eligibleByWeek[holder.week_number]);
+            pill.textContent=_showName?('♛ '+engineBDisplayName(nameByUser[holder.user_id])):'♛';
+            pill.setAttribute('aria-label',_showName?('Place leader: '+engineBDisplayName(nameByUser[holder.user_id])+'. Open details.'):('Led place. Open details.'));
             pill.style.borderColor=color;
             (function(pid){pill.onclick=function(e){try{e.stopPropagation();}catch(_){}openPlacePanel(pid);};})(place.id);
             var marker=new maplibregl.Marker({element:pill,anchor:'center'}).setLngLat([cLng,cLat]).addTo(_map);
@@ -6415,7 +6417,28 @@ function renderEngineBTerritories(){
         Object.keys(byPlace).forEach(function(k){var uid=byPlace[k].user_id;if(uid&&ids.indexOf(uid)===-1)ids.push(uid);});
         var nameByUser={};
         var stateByPlace={};
-        var done=function(){draw(byPlace,stateByPlace,nameByUser);};
+        var eligibleWeeks={};
+        var done=function(){
+          var finish=function(){draw(byPlace,stateByPlace,nameByUser,eligibleWeeks);};
+          try{
+            if(typeof engineBFetchWeeks!=='function'){finish();return;}
+            engineBFetchWeeks(s.id,function(weeks){
+              try{
+                var revealed={};
+                (weeks||[]).forEach(function(w){if(w.status==='revealed')revealed[w.week_number]=true;});
+                var needed=[];
+                (crowns||[]).forEach(function(c){if(c.week_number!=null&&revealed[c.week_number]&&needed.indexOf(c.week_number)===-1)needed.push(c.week_number);});
+                if(!needed.length){finish();return;}
+                var remaining=needed.length*2,guarded=false;
+                var step=function(){if(guarded)return;if(--remaining<=0){guarded=true;finish();}};
+                needed.forEach(function(wn){
+                  try{if(window.EtieCloud&&window.EtieCloud.engineBFetchMyEntry)window.EtieCloud.engineBFetchMyEntry(s.id,wn,function(e){if(e)eligibleWeeks[wn]=true;step();});else step();}catch(e){step();}
+                  try{if(window.EtieCloud&&window.EtieCloud.engineBFetchMyVotes)window.EtieCloud.engineBFetchMyVotes(s.id,wn,function(v){if(v&&v.length)eligibleWeeks[wn]=true;step();});else step();}catch(e){step();}
+                });
+              }catch(e){finish();}
+            });
+          }catch(e){finish();}
+        };
         var withScores=function(scores){
           var totals={};
           (scores||[]).forEach(function(sc){
@@ -6455,29 +6478,27 @@ function openPlacePanel(placeId){
       panel.onclick=function(e){if(e.target===panel)closePlacePanel();};
       document.body.appendChild(panel);
     }
+    try{panel.style.alignItems=window.innerWidth<=760?'flex-end':'flex-start';}catch(e){}
     var color=placeColorFor(place);
+    var photoHtml=place.photo
+      ?'<img class="eb-place-photo-img" src="'+engineBEsc(place.photo)+'" alt="">'
+      :'<div class="eb-place-photo-img eb-place-photo-fallback" style="background:linear-gradient(135deg,'+color+',var(--violet));" aria-hidden="true"></div>';
     panel.innerHTML=''
-    +'<div style="width:min(420px,calc(100vw - 24px));max-height:92vh;overflow-y:auto;background:rgba(20,16,28,.96);border:1px solid rgba(255,255,255,.12);border-radius:20px 0 0 20px;box-shadow:-20px 0 60px rgba(0,0,0,.6);color:#fff;padding:24px;position:relative;">'
-    +'<button onclick="closePlacePanel()" style="position:absolute;top:12px;right:12px;padding:6px 10px;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.16);border-radius:8px;color:rgba(255,255,255,.7);cursor:pointer;font-size:14px;line-height:1;" aria-label="Close place panel">✕</button>'
-    +'<div style="position:absolute;top:16px;left:20px;right:20px;height:4px;border-radius:2px;background:rgba(255,255,255,.12);overflow:hidden;">'
-    +'<div style="height:100%;background:'+color+';width:70%;"></div></div>'
-    +'<div style="display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:12px;">'
-    +'<div style="flex:1;min-width:0;">'
-    +'<div style="font-size:11px;text-transform:uppercase;letter-spacing:.18em;color:'+color+';font-weight:800;margin-bottom:6px;">'+place.place_type+' <span id="ebPanelDiff" style="opacity:.75;"></span></div>'
-    +'<h2 style="font-family:var(--font-logo, Syne),sans-serif;font-size:22px;font-weight:800;letter-spacing:-.03em;margin:0 0 4px;color:#fff;">'+place.name+'</h2>'
-    +'<div style="font-size:13px;color:rgba(255,255,255,.65);line-height:1.5;">'+place.description+'</div>'
+    +'<div class="eb-place-sheet">'
+    + photoHtml
+    +'<button type="button" class="eb-place-close icon-btn" onclick="closePlacePanel()" aria-label="Close place details"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></button>'
+    +'<div class="eb-place-body">'
+    +'<div class="eb-place-eyebrow"><span>'+engineBEsc(place.place_type)+'</span><span id="ebPanelDiff" class="eb-bonus-chip"></span></div>'
+    +'<h2 class="eb-place-name">'+engineBEsc(place.name)+(place.name_zh?'<span class="eb-place-name-zh"> · '+engineBEsc(place.name_zh)+'</span>':'')+'</h2>'
+    +'<div class="eb-place-desc">'+engineBEsc(place.description)+'</div>'
+    +'<div id="ebPanelStatus" class="eb-place-section"><div class="muted small">Checking season…</div></div>'
+    +'<div id="ebPanelHolder" class="eb-place-section"><div class="muted small">Checking leader…</div></div>'
+    +'<div id="ebPanelNear" class="eb-place-section"></div>'
+    +'<div style="display:none;" id="ebPanelEnterWrap">'
+    +'<button type="button" class="eb-place-enter" onclick="closePlacePanel();openEngineBSubmission(\''+place.id+'\')">Enter this spot</button>'
     +'</div>'
-    +'<div style="min-width:80px;text-align:right;">'
-    +'<div style="display:inline-block;padding:6px 10px;border-radius:999px;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.16);color:#fff;font-size:11px;font-weight:700;">Territory</div>'
-    +'</div></div>'
-    +'<div style="margin-top:14px;padding-top:14px;border-top:1px solid rgba(255,255,255,.08);" id="ebPanelHolder">'
-    +'<div class="muted small">Checking holder…</div>'
+    +'<div class="eb-place-note">Boundaries are manually reviewed polygons. A submission counts for this place only when its location falls inside this territory.</div>'
     +'</div>'
-    +'<div style="margin-top:16px;display:none;" id="ebPanelEnterWrap">'
-    +'<div style="font-size:11px;text-transform:uppercase;letter-spacing:.15em;color:rgba(255,255,255,.45);font-weight:800;margin-bottom:8px;">Submit an experience</div>'
-    +'<button onclick="closePlacePanel();openEngineBSubmission(\''+place.id+'\')" style="width:100%;padding:12px 16px;background:'+color+';color:'+(color==='#6c757d'?'#fff':'#000')+';border:0;border-radius:10px;cursor:pointer;font-weight:700;font-size:14px;">Enter this spot</button>'
-    +'</div>'
-    +'<div style="margin-top:16px;font-size:11px;color:rgba(255,255,255,.4);">Boundaries are manually reviewed polygons. A submission counts for this place only when its location falls inside this territory.</div>'
     +'</div>';
     panel.classList.remove('hidden');
     try{engineBFillPlacePanel(place);}catch(e){}
@@ -6494,46 +6515,136 @@ function openPlacePanel(placeId){
 function engineBFillPlacePanel(place){
   try{
     var holderBox=document.getElementById('ebPanelHolder');
+    var statusBox=document.getElementById('ebPanelStatus');
+    var nearBox=document.getElementById('ebPanelNear');
     var enterWrap=document.getElementById('ebPanelEnterWrap');
     var diffEl=document.getElementById('ebPanelDiff');
-    var render=function(holder,holderName,weeks){
+    var fmt=function(d){try{return typeof engineBFmtDate==='function'?engineBFmtDate(d):'';}catch(e){return '';}};
+    var renderStatus=function(weeks){
+      if(!statusBox)return;
+      var open=(weeks||[]).find(function(w){return w.status==='entries_open';});
+      var voting=(weeks||[]).find(function(w){return w.status==='voting';});
+      var pending=(weeks||[]).find(function(w){return w.status==='pending';});
+      var cur=open||voting||pending||null;
+      var rev=(weeks||[]).slice().reverse().find(function(w){return w.status==='revealed';});
+      var html='';
+      if(open)html='Week '+open.week_number+' · Entries close '+fmt(open.entries_close_at);
+      else if(voting)html='Week '+voting.week_number+' · Voting until '+fmt(voting.voting_closes_at);
+      else if(pending)html='Week '+pending.week_number+' · Entries open '+fmt(pending.entries_open_at);
+      else if(rev)html='Week '+rev.week_number+' revealed '+fmt(rev.voting_closes_at);
+      else html='No season running right now';
+      var nextReveal=null;
+      if(voting)nextReveal=voting.voting_closes_at;
+      else if(open)nextReveal=open.voting_closes_at;
+      else if(pending)nextReveal=pending.voting_closes_at;
+      statusBox.innerHTML='<div class="eb-place-section-label">Season status</div>'
+        +'<div class="eb-place-status-main">'+engineBEsc(html)+'</div>'
+        +(nextReveal?'<div class="eb-place-status-sub">Next reveal '+engineBEsc(fmt(nextReveal))+' HKT</div>':'');
+    };
+    var render=function(holder,holderName,weeks,eligible){
       var wk=(weeks||[]).find(function(w){return w.status==='entries_open';})
           ||(weeks||[]).find(function(w){return w.status==='pending';})
           ||null;
       if(diffEl){
         var dbPlace=(_ebPlaces||[]).find(function(p){return p.id===place.id;});
         var mult=dbPlace?dbPlace.difficulty_multiplier:(place.difficulty_multiplier!=null?place.difficulty_multiplier:null);
-        diffEl.textContent=(mult!=null&&mult!=='')?('· '+Number(mult).toFixed(1)+'× D'):'';
+        diffEl.textContent=(mult!=null&&mult!=='')?('Bonus ×'+Number(mult).toFixed(1)):'';
+        diffEl.style.display=(mult!=null&&mult!=='')?'':'none';
       }
       if(enterWrap)enterWrap.style.display=wk&&wk.status==='entries_open'?'':'none';
+      renderStatus(weeks);
       if(!holderBox)return;
       if(holder){
-        var accent=engineBAccentFor(holder.user_id);
-        var wkLabel=holder.week_number!=null?('Week '+holder.week_number+' Holder'):'Current holder';
-        holderBox.innerHTML=''
-          +'<div style="font-size:11px;text-transform:uppercase;letter-spacing:.15em;color:rgba(255,255,255,.45);font-weight:800;margin-bottom:8px;">Current holder</div>'
-          +'<div style="display:flex;align-items:center;gap:10px;">'
-          +'<div style="width:32px;height:32px;border-radius:50%;background:'+accent+';display:flex;align-items:center;justify-content:center;font-size:14px;font-weight:700;color:#000;">♛</div>'
-          +'<div><strong style="font-size:15px;color:#fff;">'+engineBEsc(engineBDisplayName(holderName))+'</strong><div class="muted small" style="color:rgba(255,255,255,.5);">'+engineBEsc(wkLabel)+' · '+Number(holder.score||0).toFixed(1)+' pts</div></div>'
-          +'</div>';
+        var holderWeek=(weeks||[]).find(function(w){return w.week_number===holder.week_number;});
+        var revealed=!!(holderWeek&&holderWeek.status==='revealed');
+        if(revealed&&eligible){
+          var accent=engineBAccentFor(holder.user_id);
+          holderBox.innerHTML=''
+            +'<div class="eb-place-section-label">Week '+(holder.week_number!=null?holder.week_number:'')+' leader</div>'
+            +'<div style="display:flex;align-items:center;gap:10px;">'
+            +'<div style="width:32px;height:32px;border-radius:50%;background:'+accent+';display:flex;align-items:center;justify-content:center;font-size:14px;font-weight:700;color:#000;flex:none;">♛</div>'
+            +'<div><strong style="font-size:15px;color:#fff;">'+engineBEsc(engineBDisplayName(holderName))+'</strong></div>'
+            +'</div>';
+        }else if(revealed){
+          holderBox.innerHTML='<div class="eb-place-section-label">Leader</div>'
+            +'<div class="eb-place-status-main">Week '+engineBEsc(String(holder.week_number!=null?holder.week_number:''))+' revealed — the leader is visible to that week\'s entrants and voters in Turf.</div>';
+        }else{
+          var revealAt=holderWeek?holderWeek.voting_closes_at:null;
+          holderBox.innerHTML='<div class="eb-place-section-label">Leader</div>'
+            +'<div class="eb-place-status-main">Leader revealed '+(revealAt?engineBEsc(fmt(revealAt))+' HKT':'soon')+'</div>';
+        }
       }else{
         holderBox.innerHTML=''
-          +'<div style="font-size:11px;text-transform:uppercase;letter-spacing:.15em;color:rgba(255,255,255,.45);font-weight:800;margin-bottom:8px;">Current holder</div>'
-          +'<div style="font-size:15px;color:#fff;font-weight:700;">Unclaimed · Open for Week '+(wk?wk.week_number:'—')+'</div>';
+          +'<div class="eb-place-section-label">Leader</div>'
+          +'<div class="eb-place-status-main">Unclaimed · Open for Week '+(wk?wk.week_number:'—')+'</div>';
       }
     };
+    var renderNear=function(){
+      if(!nearBox)return;
+      nearBox.innerHTML='';
+      var inPlace=function(lat,lng){
+        try{
+          if(lat==null||lng==null||!window.ETIE_ENGINE_B||!ETIE_ENGINE_B.findPlaceForPoint)return false;
+          var f=ETIE_ENGINE_B.findPlaceForPoint(lng,lat);
+          return !!(f&&f.id===place.id);
+        }catch(e){return false;}
+      };
+      var hooks=[];
+      try{hooks=(visibleMapPins()||[]).filter(function(p){return p&&inPlace(p.lat,p.lng);}).slice(0,5);}catch(e){}
+      var mems=[];
+      try{mems=(window._memoryLogsCache||[]).filter(function(l){return l&&inPlace(l.lat,l.lng);}).slice(0,5);}catch(e){}
+      if(!hooks.length&&!mems.length){nearBox.style.display='none';return;}
+      nearBox.style.display='';
+      if(hooks.length){
+        var hl=document.createElement('div');hl.className='eb-place-section-label';hl.textContent='Hooks here · '+hooks.length;nearBox.appendChild(hl);
+        hooks.forEach(function(p){
+          var b=document.createElement('button');b.type='button';b.className='eb-near-row';b.textContent=p.title||p.location||'Hook';
+          b.setAttribute('aria-label','Open hook '+(p.title||p.location||''));
+          b.addEventListener('click',function(){closePlacePanel();showScreen('map');try{openPinDetail(p.id);}catch(e){}});
+          nearBox.appendChild(b);
+        });
+      }
+      if(mems.length){
+        var ml=document.createElement('div');ml.className='eb-place-section-label';ml.textContent='Memories here · '+mems.length;nearBox.appendChild(ml);
+        mems.forEach(function(l){
+          var b=document.createElement('button');b.type='button';b.className='eb-near-row';b.textContent=l.location||l.title||'Memory';
+          b.setAttribute('aria-label','Show memory at '+(l.location||l.title||'this spot'));
+          b.addEventListener('click',function(){
+            closePlacePanel();showScreen('map');
+            try{if(_map)_map.flyTo({center:[l.lng,l.lat],zoom:16,duration:(typeof engineBReduceMotion==='function'&&engineBReduceMotion())?0:1000});}catch(e){}
+          });
+          nearBox.appendChild(b);
+        });
+      }
+    };
+    try{renderNear();}catch(e){}
     var seasonId=_ebSeasonId||null;
     var afterWeeks=function(weeks){
       engineBFetchCrowns(seasonId,function(crowns){
         var holder=(crowns||[]).find(function(c){return c.crown_type==='place_crown'&&c.place_id===place.id;})||null;
-        if(!holder){render(null,null,weeks);return;}
+        var finish=function(name){
+          if(!holder){render(null,null,weeks,false);return;}
+          var wkObj=(weeks||[]).find(function(w){return w.week_number===holder.week_number;});
+          if(!wkObj||wkObj.status!=='revealed'){render(holder,name,weeks,false);return;}
+          var eligible=false,remaining=2,guarded=false;
+          var step=function(){if(guarded)return;if(--remaining<=0){guarded=true;render(holder,name,weeks,eligible);}};
+          try{
+            if(window.EtieCloud&&window.EtieCloud.engineBFetchMyEntry)window.EtieCloud.engineBFetchMyEntry(seasonId,holder.week_number,function(e){if(e)eligible=true;step();});
+            else step();
+          }catch(e){step();}
+          try{
+            if(window.EtieCloud&&window.EtieCloud.engineBFetchMyVotes)window.EtieCloud.engineBFetchMyVotes(seasonId,holder.week_number,function(v){if(v&&v.length)eligible=true;step();});
+            else step();
+          }catch(e){step();}
+        };
+        if(!holder){render(null,null,weeks,false);return;}
         try{
           var client=window.EtieCloud.getClient&&window.EtieCloud.getClient();
-          if(!client){render(holder,null,weeks);return;}
+          if(!client){finish(null);return;}
           client.from('etie_profiles').select('display_name').eq('user_id',holder.user_id).maybeSingle().then(function(r){
-            render(holder,(r&&!r.error&&r.data)?r.data.display_name:null,weeks);
-          }).catch(function(){render(holder,null,weeks);});
-        }catch(e){render(holder,null,weeks);}
+            finish((r&&!r.error&&r.data)?r.data.display_name:null);
+          }).catch(function(){finish(null);});
+        }catch(e){finish(null);}
       });
     };
     var afterSeason=function(season){

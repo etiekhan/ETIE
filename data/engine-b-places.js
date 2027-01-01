@@ -13,6 +13,8 @@
     {
       id: 'peel-street',
       name: 'Peel Street',
+      name_zh: '卑利街',
+      photo: 'photos/places/peel-street.jpg',
       slug: 'peel-street',
       place_type: 'street',
       description: 'A narrow Central street corridor — cafés, bars and street life.',
@@ -37,6 +39,8 @@
     {
       id: 'tai-kwun',
       name: 'Tai Kwun',
+      name_zh: '大館',
+      photo: 'photos/places/tai-kwun.jpg',
       slug: 'tai-kwun',
       place_type: 'compound',
       description: 'Heritage compound — former Central Police Station, now arts and culture.',
@@ -61,7 +65,9 @@
     },
     {
       id: 'princes-building',
-      name: "Prince's Building",
+      name: 'Big K',
+      name_zh: '畢馬威萬歲',
+      photo: 'photos/places/princes-building.jpg',
       slug: 'princes-building',
       place_type: 'building',
       description: 'Office tower on Chater Road — a building footprint, not an arbitrary radius.',
@@ -85,6 +91,8 @@
     {
       id: 'aia-observation-wheel',
       name: 'AIA Observation Wheel',
+      name_zh: 'AIA摩天輪',
+      photo: 'photos/places/aia-observation-wheel.jpg',
       slug: 'aia-observation-wheel',
       place_type: 'attraction',
       description: 'Wheel and its designated immediate public area at Central Harbourfront.',
@@ -108,7 +116,9 @@
     },
     {
       id: 'lan-kwai-fong',
-      name: 'Lan Kwai Fong',
+      name: 'Lanks',
+      name_zh: '老蘭',
+      photo: 'photos/places/lan-kwai-fong.jpg',
       slug: 'lan-kwai-fong',
       place_type: 'street',
       description: 'Defined street-and-lane polygon — an area, not one building.',
@@ -133,6 +143,8 @@
     {
       id: 'honky-tonks',
       name: 'Honky Tonks Tavern',
+      name_zh: '',
+      photo: 'photos/places/honky-tonks.jpg',
       slug: 'honky-tonks',
       place_type: 'pub',
       description: 'Venue-sized place on Man Hing Lane, off Hollywood Road, Central.',
@@ -156,6 +168,8 @@
     {
       id: 'sheung-wan-market',
       name: 'Sheung Wan Market',
+      name_zh: '上環熟食中心',
+      photo: 'photos/places/sheung-wan-market.jpg',
       slug: 'sheung-wan-market',
       place_type: 'market',
       description: 'Official name: Sheung Wan Market, 345 Queen\'s Road Central — cooked-food centre.',

@@ -1111,7 +1111,8 @@ function setPrimaryLayer(layer){
     setMapMode(layer==='memories'?'memories':'hooks');
     if(_turfOverlayOn){try{renderEngineBTerritories();}catch(e){}}
     syncLayersSheetUI();
-    closeLayersSheet();
+    // Sheet stays open so the switch + "Showing …" feedback is visible;
+    // the user dismisses it deliberately (X / backdrop / drag).
   }catch(e){}
 }
 function toggleTurfLayer(){
@@ -3298,7 +3299,9 @@ function makeTile(photo, idx, spot){
   var img=document.createElement('img');
   img.src=photo.url;
   img.loading='lazy';
+  img.alt='';
   img.style.cssText='width:100%;height:100%;object-fit:cover;display:block;';
+  img.onerror=function(){try{img.remove();var fb=document.createElement('div');fb.style.cssText='position:absolute;inset:0;display:flex;flex-direction:column;gap:8px;align-items:center;justify-content:center;color:rgba(255,255,255,.55);font-size:12px;padding:12px;text-align:center;';fb.innerHTML='\u003csvg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"\u003e\u003crect x="3" y="7" width="18" height="13" rx="2"/\u003e\u003ccircle cx="12" cy="13" r="3.5"/\u003e\u003cpath d="M8 7l1.5-2.5h5L16 7"/\u003e\u003c/svg\u003e\u003cspan\u003ePhoto unavailable\u003c/span\u003e';tile.insertBefore(fb,img);}catch(e){}};
   tile.appendChild(img);
 
   var sealedPending=sealedPendingFor(photo);
@@ -3327,9 +3330,10 @@ function makeTile(photo, idx, spot){
         var info=stampInfoFor(photo.timestamp,photo.takenAtSource,photo.takenAtOffset,photo.stampId);
         if(info){
           var chip=document.createElement('div');
-          chip.style.cssText='position:absolute;left:6px;top:6px;max-width:72%;';
+          chip.style.cssText='position:absolute;left:6px;top:6px;max-width:52%;';
           chip.innerHTML=stampPillHtml(info,false);
           tile.appendChild(chip);
+          tile.classList.add('tile-has-chip');
         }
       }
     }catch(e){}
